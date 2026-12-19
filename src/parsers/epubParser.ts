@@ -74,6 +74,7 @@ export async function parseEpubFile(file: File, callbacks: ParseCallbacks): Prom
   const imageDataCache = new Map<string, string>();
 
   for (let i = 0; i < spineHrefs.length; i++) {
+    if (callbacks.isCancelled?.()) return;
     const chapterPath = resolveZipPath(opfDir, spineHrefs[i]);
     const chapterDir = chapterPath.includes('/') ? chapterPath.slice(0, chapterPath.lastIndexOf('/')) : '';
     const rawHtml = await zip.file(chapterPath)?.async('text');

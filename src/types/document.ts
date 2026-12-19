@@ -2,6 +2,9 @@ export type DocumentFormat = 'pdf' | 'docx' | 'epub' | 'md' | 'txt';
 
 export type ThemeMode = 'light' | 'sepia' | 'dark';
 export type FontFamilyMode = 'sans' | 'serif';
+export type LibraryViewMode = 'grid' | 'list';
+export type LibraryGridSize = 'small' | 'medium' | 'large';
+export type LibrarySortMode = 'name' | 'added' | 'opened';
 
 export interface RgbColor {
   r: number;
@@ -17,17 +20,28 @@ export interface TextRun {
   color?: RgbColor | null;
 }
 
+export type TextAlign = 'left' | 'center' | 'right' | 'justify';
+
 export interface HeadingBlock {
   type: 'heading';
   level: 1 | 2 | 3;
   runs: TextRun[];
   zone?: 'header' | 'body' | 'footer';
+  align?: TextAlign;
 }
 
 export interface ParagraphBlock {
   type: 'paragraph';
   runs: TextRun[];
   zone?: 'header' | 'body' | 'footer';
+  align?: TextAlign;
+  /** Optional relative left indent (0 .. 0.3) matching original PDF layout */
+  indent?: number;
+}
+
+export interface BlockquoteBlock {
+  type: 'blockquote';
+  runs: TextRun[];
 }
 
 export interface ListItemBlock {
@@ -65,12 +79,14 @@ export interface FigureBlock {
   /** Original drawn width in PDF points (or px) for proportional reference */
   originalWidth?: number;
   originalHeight?: number;
+  align?: TextAlign;
   removable?: boolean;
 }
 
 export type ContentBlock =
   | HeadingBlock
   | ParagraphBlock
+  | BlockquoteBlock
   | ListItemBlock
   | TocRowBlock
   | CodeBlock
@@ -92,10 +108,16 @@ export interface ReaderSettings {
   preserveColors: boolean;
   /** When true, images scale by their exact original page-width ratio; when false, fit full width */
   proportionalImages: boolean;
+  /** When true and a local ONNX layout model is loaded, use ML bounding-box layout detection */
+  useMlLayout: boolean;
+  libraryView: LibraryViewMode;
+  libraryGridSize: LibraryGridSize;
+  librarySort: LibrarySortMode;
 }
 
 export interface ParseCallbacks {
   onMetadata: (meta: { title: string; format: DocumentFormat; totalPages: number }) => void;
   onPageReady: (page: DocumentPage) => void;
   onProgress: (loaded: number, total: number) => void;
+  isCancelled?: () => boolean;
 }

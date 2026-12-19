@@ -51,6 +51,8 @@ export function createFigureElement(
 ): HTMLElement {
   const figure = document.createElement('figure');
   figure.className = 'reader-figure';
+  if (fig.align === 'center') figure.classList.add('reader-figure-center');
+  if (fig.align === 'right') figure.classList.add('reader-figure-right');
   figure.dataset.widthRatio = String(fig.widthRatio);
 
   const frame = document.createElement('div');
@@ -112,6 +114,8 @@ function renderBlock(
       const tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
       const h = document.createElement(tag);
       h.className = `reader-heading reader-heading-${block.level}`;
+      if (block.align === 'center') h.classList.add('text-center');
+      else if (block.align === 'right') h.classList.add('text-right');
       renderRunsInto(h, block.runs, settings);
       return h;
     }
@@ -120,8 +124,20 @@ function renderBlock(
       p.className = 'reader-paragraph';
       if (block.zone === 'header') p.classList.add('reader-zone-header');
       if (block.zone === 'footer') p.classList.add('reader-zone-footer');
+      if (block.align === 'center') p.classList.add('text-center');
+      else if (block.align === 'right') p.classList.add('text-right');
+      else if (block.align === 'justify') p.classList.add('text-justify');
+      if (block.indent && block.indent > 0.02 && block.align !== 'center') {
+        p.style.paddingLeft = `${Math.min(2.2, block.indent * 8).toFixed(2)}rem`;
+      }
       renderRunsInto(p, block.runs, settings);
       return p;
+    }
+    case 'blockquote': {
+      const bq = document.createElement('blockquote');
+      bq.className = 'reader-blockquote';
+      renderRunsInto(bq, block.runs, settings);
+      return bq;
     }
     case 'list-item': {
       const row = document.createElement('div');
