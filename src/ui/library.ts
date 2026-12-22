@@ -9,6 +9,7 @@ export interface LibraryBook {
   sizeBytes: number;
   lastModified: number;
   thumbnailUrl?: string;
+  thumbnailKey?: string;
 }
 
 const thumbnailCache = new Map<string, string>();

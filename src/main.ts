@@ -37,6 +37,13 @@ import {
   refreshProportionalImages,
   renderDocumentPage,
 } from './ui/renderer';
+import {
+  isNativeAndroid,
+  listNativeFolders,
+  loadNativeFolder,
+  pickNativeFolder,
+  removeNativeFolder,
+} from './native/folderPicker';
 
 const STORAGE_KEY = 'flowread_settings_v1';
 const LAST_OPENED_KEY = 'flowread_last_opened_v1';
@@ -217,6 +224,7 @@ function initApp(): void {
   const emptyStateEl = document.getElementById('emptyState')!;
   const librarySectionEl = document.getElementById('librarySection')!;
   const libraryFolderTitleEl = document.getElementById('libraryFolderTitle')!;
+  const libraryFolderSelect = document.getElementById('libraryFolderSelect') as HTMLSelectElement;
   const libraryCountTextEl = document.getElementById('libraryCountText')!;
   const libraryBooksContainerEl = document.getElementById('libraryBooksContainer')!;
   const librarySortSelect = document.getElementById('librarySortSelect') as HTMLSelectElement;
@@ -420,7 +428,7 @@ function initApp(): void {
       card.appendChild(metaWrap);
       libraryBooksContainerEl.appendChild(card);
 
-      void loadThumbnail(book.id).then((saved) => {
+      void loadThumbnail(book.thumbnailKey || book.id).then((saved) => {
         if (saved) { book.thumbnailUrl = saved; setBookThumbnail(book.id, saved); }
         return getBookThumbnail(book);
       }).then((url) => {
@@ -747,6 +755,18 @@ function initApp(): void {
   const folderHandles = new Map<string, SavedDirectoryHandle>();
 
   async function openSavedFolder(name: string, allowPermissionPrompt = true): Promise<void> {
+    if (name === '__all_documents__') { await openAllSavedFolders(allowPermissionPrompt); return; }
+    if (isNativeAndroid()) {
+      try {
+        const folder = (await listNativeFolders()).find((entry) => entry.name === name);
+        if (!folder) { showToast(`Could not find saved folder ${name}`); return; }
+        const content = await loadNativeFolder(folder.uri);
+        handleFiles(content.files, content.folder.name);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not reopen Android folder');
+      }
+      return;
+    }
     const handle = folderHandles.get(name) ?? await readFolderHandle(name).catch(() => null) ?? undefined;
     if (handle) {
       try {
@@ -773,7 +793,73 @@ function initApp(): void {
     else showToast(`“${name}” is saved. Tap its row in Settings and select the folder to restore access.`);
   }
 
+  async function readFilesForSavedFolder(name: string, allowPermissionPrompt: boolean): Promise<File[]> {
+    if (isNativeAndroid()) {
+      const folder = (await listNativeFolders()).find((entry) => entry.name === name);
+      return folder ? (await loadNativeFolder(folder.uri)).files : [];
+    }
+    const handle = folderHandles.get(name) ?? await readFolderHandle(name).catch(() => null) ?? undefined;
+    if (!handle) return loadFolderSnapshot(name).catch(() => []);
+    try {
+      let permission = await handle.queryPermission({ mode: 'read' });
+      if (permission !== 'granted' && allowPermissionPrompt) permission = await handle.requestPermission({ mode: 'read' });
+      if (permission !== 'granted') return loadFolderSnapshot(name).catch(() => []);
+      const files: File[] = [];
+      for await (const entry of handle.values()) {
+        if (entry.kind === 'file' && detectDocumentFormat({ name: entry.name } as File)) files.push(await entry.getFile());
+        else if (entry.kind === 'directory') await collectFolderFiles(entry as unknown as SavedDirectoryHandle, files);
+      }
+      return files;
+    } catch {
+      return loadFolderSnapshot(name).catch(() => []);
+    }
+  }
+
+  async function openAllSavedFolders(allowPermissionPrompt: boolean): Promise<void> {
+    const allBooks: LibraryBook[] = [];
+    for (const folderName of settings.folderPaths) {
+      const files = await readFilesForSavedFolder(folderName, allowPermissionPrompt);
+      for (const file of files) {
+        const format = detectDocumentFormat(file);
+        if (!format) continue;
+        const baseId = `${file.name}:${file.size}:${file.lastModified}`;
+        allBooks.push({
+          id: `${folderName}::${baseId}`,
+          thumbnailKey: baseId,
+          name: file.name,
+          format,
+          file,
+          sizeBytes: file.size,
+          lastModified: file.lastModified,
+        });
+      }
+    }
+    const unique = [...new Map(allBooks.map((book) => [book.id, book])).values()];
+    if (unique.length === 0) { showToast('No documents found in saved folders.'); return; }
+    libraryBooks = unique;
+    activeFolderName = 'All documents';
+    settings.lastOpenedFolder = '__all_documents__';
+    saveSettings(settings);
+    renderSavedFolders();
+    showLibraryView();
+  }
+
   async function chooseFolder(): Promise<void> {
+    if (isNativeAndroid()) {
+      try {
+        const content = await pickNativeFolder();
+        if (!settings.folderPaths.includes(content.folder.name)) settings.folderPaths.push(content.folder.name);
+        settings.lastOpenedFolder = content.folder.name;
+        saveSettings(settings);
+        handleFiles(content.files, content.folder.name);
+        renderSavedFolders();
+      } catch (err) {
+        if (!(err instanceof Error && /cancel/i.test(err.message))) {
+          showToast(err instanceof Error ? err.message : 'Could not select Android folder');
+        }
+      }
+      return;
+    }
     if (folderPickerSupportsHandles) {
       try {
         const picker = (window as unknown as { showDirectoryPicker: () => Promise<SavedDirectoryHandle> }).showDirectoryPicker;
@@ -797,7 +883,9 @@ function initApp(): void {
 
   function renderSavedFolders(): void {
     savedFoldersEl.innerHTML = '';
+    libraryFolderSelect.replaceChildren(new Option('All documents', '__all_documents__'));
     settings.folderPaths.forEach((name, index) => {
+      libraryFolderSelect.add(new Option(name, name));
       const row = document.createElement('div');
       row.className = 'flex items-center gap-2 min-w-0';
       const open = document.createElement('button'); open.type = 'button';
@@ -806,9 +894,22 @@ function initApp(): void {
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs hover:border-blue-500'; edit.textContent = 'Edit';
       edit.addEventListener('click', () => { void (async () => { settings.folderPaths.splice(index, 1); await deleteFolderHandle(name).catch(() => undefined); await deleteFolderSnapshot(name).catch(() => undefined); folderHandles.delete(name); saveSettings(settings); renderSavedFolders(); await chooseFolder(); })(); });
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs text-red-400 hover:bg-red-500/10'; remove.textContent = 'Delete';
-      remove.addEventListener('click', () => { settings.folderPaths.splice(index, 1); folderHandles.delete(name); void deleteFolderHandle(name); void deleteFolderSnapshot(name); saveSettings(settings); renderSavedFolders(); });
+      remove.addEventListener('click', () => { void (async () => {
+        if (isNativeAndroid()) {
+          const folder = (await listNativeFolders()).find((entry) => entry.name === name);
+          if (folder) await removeNativeFolder(folder.uri);
+        }
+        settings.folderPaths.splice(index, 1); folderHandles.delete(name);
+        await deleteFolderHandle(name).catch(() => undefined);
+        await deleteFolderSnapshot(name).catch(() => undefined);
+        saveSettings(settings); renderSavedFolders();
+      })(); });
       row.append(open, edit, remove); savedFoldersEl.appendChild(row);
     });
+    libraryFolderSelect.add(new Option('+ Add folder…', '__add_folder__'));
+    libraryFolderSelect.value = activeFolderName === 'All documents'
+      ? '__all_documents__'
+      : settings.folderPaths.includes(activeFolderName) ? activeFolderName : '__all_documents__';
   }
   async function collectFolderFiles(handle: SavedDirectoryHandle, files: File[]): Promise<void> {
     for await (const entry of handle.values()) {
@@ -817,11 +918,18 @@ function initApp(): void {
     }
   }
   renderSavedFolders();
+  libraryFolderSelect.addEventListener('change', () => {
+    if (libraryFolderSelect.value === '__add_folder__') {
+      libraryFolderSelect.value = activeFolderName === 'All documents' ? '__all_documents__' : activeFolderName;
+      void chooseFolder();
+      return;
+    }
+    if (libraryFolderSelect.value) void openSavedFolder(libraryFolderSelect.value);
+  });
   document.getElementById('addFolderPathBtn')!.addEventListener('click', () => void chooseFolder());
   document.getElementById('openFileBtn')!.addEventListener('click', () => fileInput.click());
   document.getElementById('emptyOpenBtn')!.addEventListener('click', () => fileInput.click());
-  document.getElementById('emptyFolderBtn')!.addEventListener('click', () => folderInput.click());
-  document.getElementById('changeFolderBtn')!.addEventListener('click', () => folderInput.click());
+  document.getElementById('emptyFolderBtn')!.addEventListener('click', () => void chooseFolder());
   const settingsBackdrop = document.getElementById('settingsBackdrop')!;
   // Move settingsBackdrop declaration above settingsSelectFolderBtn listener
 

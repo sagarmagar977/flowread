@@ -7,12 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/assets/index-C-4zkOQU.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-D-JbtfCR.css">
+  <script type="module" crossorigin src="/assets/index-CpjQmAHO.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-iQqgdGh3.css">
 </head>
 <body class="min-h-screen antialiased selection:bg-blue-500/30">
   <!-- Top Reading Progress Bar -->
-  <div class="fixed top-0 left-0 right-0 h-[3px] z-50 bg-transparent pointer-events-none">
+  <div class="reading-progress-track fixed top-0 left-0 right-0 h-[3px] z-50 bg-transparent pointer-events-none">
     <div id="readingProgressBar" class="h-full bg-blue-500 transition-[width] duration-100" style="width: 0%"></div>
   </div>
 
@@ -33,12 +33,12 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="openFileBtn" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors flex items-center gap-1.5">
+        <button id="openFileBtn" type="button" class="hidden sm:flex px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors items-center gap-1.5 min-h-10">
           <i data-lucide="upload" class="w-3.5 h-3.5"></i>
           <span>Open</span>
         </button>
-        <button id="settingsBtn" type="button" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center text-sm font-semibold transition-colors" aria-label="Reading Settings">
-          Aa
+        <button id="settingsBtn" type="button" class="w-11 h-11 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center transition-colors" aria-label="Settings">
+          <i data-lucide="settings-2" class="w-5 h-5"></i>
         </button>
       </div>
     </div>
@@ -51,25 +51,25 @@
   <main class="max-w-2xl mx-auto px-4 sm:px-6 pb-28 pt-5">
     <!-- Empty / Upload State -->
     <section id="emptyState" class="py-10">
-      <div id="dropZone" class="rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-7 text-center transition-colors">
+      <div id="dropZone" class="home-card rounded-3xl border border-[var(--border-subtle)] p-7 sm:p-9 text-center transition-colors">
         <div class="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-500 mx-auto flex items-center justify-center mb-4">
           <i data-lucide="file-text" class="w-6 h-6"></i>
         </div>
-        <h2 class="text-lg font-bold mb-1.5">Read Any Document Like an AI Stream</h2>
-        <p class="text-sm text-[var(--text-secondary)] max-w-md mx-auto mb-5 leading-relaxed">
-          Reflows multi-column PDFs (Header &rarr; Left Col &rarr; Right Col &rarr; Footer), DOCX, EPUB, Markdown, and TXT into clean portrait reading while keeping images proportional to the original page.
+        <h2 class="text-xl sm:text-2xl font-bold mb-2">Read Any Document<br class="sm:hidden" /> in Your Mobile Screen Easily</h2>
+        <p class="text-base text-[var(--text-secondary)] max-w-md mx-auto mb-6 leading-relaxed">
+          Read PDF, DOCX, EPUB, Markdown, and TXT in a clear, comfortable layout.
         </p>
 
         <div class="flex flex-wrap items-center justify-center gap-2.5">
-          <button id="emptyFolderBtn" type="button" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 cursor-pointer text-white text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+          <button id="emptyFolderBtn" type="button" class="w-full sm:w-auto min-h-12 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 cursor-pointer text-white text-base font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm">
             <i data-lucide="folder" class="w-4 h-4"></i>
             <span>Select Book Folder</span>
           </button>
-          <button id="emptyOpenBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors flex items-center gap-2">
+          <button id="emptyOpenBtn" type="button" class="flex-1 sm:flex-none min-h-12 px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors flex items-center justify-center gap-2">
             <i data-lucide="file-plus" class="w-4 h-4"></i>
             <span>Open Single File</span>
           </button>
-          <button id="sampleBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors">
+          <button id="sampleBtn" type="button" class="hidden sm:inline-flex px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors">
             Sample Demo
           </button>
         </div>
@@ -86,21 +86,21 @@
 
     <!-- Library Folder View -->
     <section id="librarySection" class="hidden space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
         <div class="min-w-0">
           <h2 id="libraryFolderTitle" class="text-sm font-bold truncate">Library</h2>
           <p id="libraryCountText" class="text-[11px] text-[var(--text-secondary)]">0 books</p>
         </div>
-        <div class="flex items-center gap-1.5">
-          <select id="librarySortSelect" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500 cursor-pointer">
+        <div class="library-controls">
+          <select id="libraryFolderSelect" aria-label="Saved folders" title="Choose a saved folder or add one" class="px-2.5 py-2 rounded-lg text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500">
+            <option value="">Saved folders</option>
+          </select>
+          <select id="librarySortSelect" aria-label="Sort documents" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500 cursor-pointer">
             <option value="name">Sort: Name</option>
             <option value="added">Sort: Modified</option>
             <option value="opened">Sort: Last Opened</option>
           </select>
-          <button id="changeFolderBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
-            Folder
-          </button>
-          <button id="toggleViewModeBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors" aria-label="Toggle Grid or List">
+          <button id="toggleViewModeBtn" type="button" class="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors" aria-label="Toggle Grid or List" title="Toggle grid or list view">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
           </button>
         </div>
@@ -133,8 +133,9 @@
   </div>
 
   <!-- Aa Settings Drawer -->
-  <div id="settingsBackdrop" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs">
-    <div class="fixed bottom-0 left-0 right-0 max-w-xl mx-auto rounded-t-2xl bg-[var(--bg-main)] border-t border-[var(--border-subtle)] p-5 shadow-2xl space-y-5">
+  <div id="settingsBackdrop" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center">
+    <div class="settings-sheet relative w-full max-w-xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl border border-[var(--border-subtle)] p-5 sm:p-6 pb-[calc(1.5rem+max(env(safe-area-inset-bottom),var(--android-safe-bottom,0px)))] shadow-2xl space-y-5">
+      <div class="settings-sheet-handle" aria-hidden="true"></div>
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-bold">Reading Settings</h3>
         <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
