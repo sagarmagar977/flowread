@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { ParseCallbacks } from '../types/document';
+import type { ContentBlock, ParseCallbacks } from '../types/document';
 import { htmlElementToBlocks } from './htmlToBlocks';
 
 function resolveZipPath(baseDir: string, relativePath: string): string {
@@ -49,11 +49,13 @@ export async function parseEpubFile(file: File, callbacks: ParseCallbacks): Prom
   const bookTitle = titleEl?.textContent?.trim() || file.name;
 
   const manifestMap = new Map<string, string>();
+  const manifestItems = new Map<string, Element>();
   opfDoc.querySelectorAll('manifest > item').forEach((item) => {
     const id = item.getAttribute('id');
     const href = item.getAttribute('href');
     if (id && href) {
       manifestMap.set(id, decodeURIComponent(href));
+      manifestItems.set(id, item);
     }
   });
 
@@ -72,6 +74,29 @@ export async function parseEpubFile(file: File, callbacks: ParseCallbacks): Prom
   });
 
   const imageDataCache = new Map<string, string>();
+  // EPUB covers are commonly declared in OPF metadata, outside the first spine document.
+  const coverMetaId = opfDoc.querySelector('metadata meta[name="cover"]')?.getAttribute('content');
+  const coverItem = [...manifestItems.values()].find((item) =>
+    item.getAttribute('properties')?.split(/\s+/).includes('cover-image')
+  ) ?? (coverMetaId ? manifestItems.get(coverMetaId) : undefined);
+  let coverBlock: ContentBlock | undefined;
+  const coverHref = coverItem?.getAttribute('href');
+  if (coverHref) {
+    const coverPath = resolveZipPath(opfDir, decodeURIComponent(coverHref));
+    const coverFile = zip.file(coverPath);
+    if (coverFile) {
+      const base64 = await coverFile.async('base64');
+      const src = `data:${guessMimeType(coverPath)};base64,${base64}`;
+      imageDataCache.set(coverPath, src);
+      coverBlock = {
+        type: 'figure',
+        src,
+        caption: `${bookTitle} cover`,
+        widthRatio: 1,
+        aspectRatio: 0.68,
+      };
+    }
+  }
 
   for (let i = 0; i < spineHrefs.length; i++) {
     if (callbacks.isCancelled?.()) return;
@@ -108,11 +133,18 @@ export async function parseEpubFile(file: File, callbacks: ParseCallbacks): Prom
     });
 
     const chapterTitle = chapterDoc.querySelector('h1, h2, title')?.textContent?.trim();
+    if (i === 0 && coverBlock) blocks.unshift(coverBlock);
     callbacks.onPageReady({
       pageNumber: i + 1,
       label: chapterTitle ? `${chapterTitle.slice(0, 32)}` : `CHAPTER ${i + 1}`,
       blocks,
     });
     callbacks.onProgress(i + 1, totalPages);
+  }
+
+  // Some EPUBs have a cover image but an empty/broken spine. Still expose it as page one.
+  if (spineHrefs.length === 0 && coverBlock) {
+    callbacks.onPageReady({ pageNumber: 1, label: 'COVER', blocks: [coverBlock] });
+    callbacks.onProgress(1, 1);
   }
 }

@@ -13,6 +13,46 @@ export interface LibraryBook {
 
 const thumbnailCache = new Map<string, string>();
 
+export function createPageThumbnail(page: import('../types/document').DocumentPage): string {
+  const figure = page.blocks.find((block) => block.type === 'figure');
+  if (figure?.type === 'figure' && figure.src.startsWith('data:image/')) return figure.src;
+  const lines: string[] = [];
+  for (const block of page.blocks) {
+    if ('runs' in block) {
+      const text = block.runs.map((run) => run.text).join('').replace(/\s+/g, ' ').trim();
+      if (text) lines.push(text);
+    } else if (block.type === 'code' && block.code.trim()) lines.push(block.code.trim());
+    else if (block.type === 'table') lines.push(...block.headers, ...(block.rows[0] ?? []));
+    if (lines.length >= 10) break;
+  }
+  const escaped = lines.slice(0, 10).map((line, index) => {
+    const safe = line.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char]!));
+    const clipped = safe.length > 42 ? `${safe.slice(0, 39)}…` : safe;
+    return `<text x="18" y="${42 + index * 22}" font-family="Arial,sans-serif" font-size="${index === 0 ? 15 : 11}" font-weight="${index === 0 ? 700 : 400}" fill="${index === 0 ? '#172033' : '#475569'}">${clipped}</text>`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="300" viewBox="0 0 220 300"><rect width="220" height="300" fill="#fff"/><rect x="10" y="10" width="200" height="280" rx="4" fill="#fff" stroke="#dbe1ea"/>${lines.length ? escaped : '<text x="18" y="48" font-family="Arial" font-size="12" fill="#64748b">Document preview</text>'}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function cacheBookThumbnail(bookId: string, thumbnailUrl: string): void {
+  thumbnailCache.set(bookId, thumbnailUrl);
+}
+
+export function getCachedBookThumbnail(bookId: string): string | undefined {
+  return thumbnailCache.get(bookId);
+}
+
+export function setBookThumbnail(bookId: string, thumbnailUrl: string): void {
+  thumbnailCache.set(bookId, thumbnailUrl);
+}
+
+export async function getBookThumbnail(book: LibraryBook): Promise<string | null> {
+  if (book.thumbnailUrl) return book.thumbnailUrl;
+  if (thumbnailCache.has(book.id)) return thumbnailCache.get(book.id)!;
+  if (book.format === 'pdf') return renderPdfThumbnail(book);
+  return null;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -64,4 +104,11 @@ export async function renderPdfThumbnail(book: LibraryBook): Promise<string | nu
   } catch {
     return null;
   }
+}
+
+export async function renderBookThumbnail(book: LibraryBook): Promise<string | null> {
+  if (book.thumbnailUrl) return book.thumbnailUrl;
+  if (thumbnailCache.has(book.id)) return thumbnailCache.get(book.id)!;
+  if (book.format === 'pdf') return renderPdfThumbnail(book);
+  return null;
 }

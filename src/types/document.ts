@@ -113,6 +113,10 @@ export interface ReaderSettings {
   libraryView: LibraryViewMode;
   libraryGridSize: LibraryGridSize;
   librarySort: LibrarySortMode;
+  /** Last opened folder path for quick access on restart */
+  lastOpenedFolder: string;
+  /** Array of folder paths to automatically scan for documents on startup */
+  folderPaths: string[];
 }
 
 export interface ParseCallbacks {

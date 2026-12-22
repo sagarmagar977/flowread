@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>FlowRead AI — Universal Mobile Document Reflow Reader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap" rel="stylesheet" />
+</head>
+<body class="min-h-screen antialiased selection:bg-blue-500/30">
+  <!-- Top Reading Progress Bar -->
+  <div class="fixed top-0 left-0 right-0 h-[3px] z-50 bg-transparent pointer-events-none">
+    <div id="readingProgressBar" class="h-full bg-blue-500 transition-[width] duration-100" style="width: 0%"></div>
+  </div>
+
+  <!-- Top Header Bar -->
+  <header class="sticky top-0 z-40 backdrop-blur-md bg-[var(--bg-main)]/90 border-b border-[var(--border-subtle)] px-4 py-3">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="backToLibraryBtn" type="button" class="hidden w-8 h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center shrink-0 transition-colors" aria-label="Back to Library">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        </button>
+        <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 id="docTitle" class="text-sm font-semibold truncate">FlowRead AI</h1>
+          <p id="docSubtitle" class="text-[11px] text-[var(--text-secondary)] truncate">PDF, DOCX, EPUB, MD, TXT Reflow</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="openFileBtn" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors flex items-center gap-1.5">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span>Open</span>
+        </button>
+        <button id="settingsBtn" type="button" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center text-sm font-semibold transition-colors" aria-label="Reading Settings">
+          Aa
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <input id="fileInput" type="file" accept=".pdf,.docx,.epub,.md,.markdown,.txt,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" class="hidden" />
+  <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+
+  <!-- Main Content -->
+  <main class="max-w-2xl mx-auto px-4 sm:px-6 pb-28 pt-5">
+    <!-- Empty / Upload State -->
+    <section id="emptyState" class="py-10">
+      <div id="dropZone" class="rounded-2xl border-2 border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-7 text-center transition-colors">
+        <div class="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-500 mx-auto flex items-center justify-center mb-4">
+          <i data-lucide="file-text" class="w-6 h-6"></i>
+        </div>
+        <h2 class="text-lg font-bold mb-1.5">Read Any Document Like an AI Stream</h2>
+        <p class="text-sm text-[var(--text-secondary)] max-w-md mx-auto mb-5 leading-relaxed">
+          Reflows multi-column PDFs (Header &rarr; Left Col &rarr; Right Col &rarr; Footer), DOCX, EPUB, Markdown, and TXT into clean portrait reading while keeping images proportional to the original page.
+        </p>
+
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <button id="emptyFolderBtn" type="button" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 cursor-pointer text-white text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+            <i data-lucide="folder" class="w-4 h-4"></i>
+            <span>Select Book Folder</span>
+          </button>
+          <button id="emptyOpenBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors flex items-center gap-2">
+            <i data-lucide="file-plus" class="w-4 h-4"></i>
+            <span>Open Single File</span>
+          </button>
+          <button id="sampleBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors">
+            Sample Demo
+          </button>
+        </div>
+
+        <div class="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+          <span class="px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)]">.PDF</span>
+          <span class="px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)]">.DOCX</span>
+          <span class="px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)]">.EPUB</span>
+          <span class="px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)]">.MD</span>
+          <span class="px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)]">.TXT</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Library Folder View -->
+    <section id="librarySection" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+        <div class="min-w-0">
+          <h2 id="libraryFolderTitle" class="text-sm font-bold truncate">Library</h2>
+          <p id="libraryCountText" class="text-[11px] text-[var(--text-secondary)]">0 books</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <select id="librarySortSelect" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500 cursor-pointer">
+            <option value="name">Sort: Name</option>
+            <option value="added">Sort: Modified</option>
+            <option value="opened">Sort: Last Opened</option>
+          </select>
+          <button id="changeFolderBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
+            Folder
+          </button>
+          <button id="toggleViewModeBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors" aria-label="Toggle Grid or List">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+      <div id="libraryBooksContainer" class="grid gap-3"></div>
+    </section>
+
+    <!-- Loading Progress Banner -->
+    <div id="loadingBanner" class="hidden mb-4 p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-4 h-4 rounded-full border-2 border-blue-500 border-t-transparent animate-spin shrink-0"></div>
+        <span id="loadingText" class="text-xs font-medium truncate">Parsing document...</span>
+      </div>
+      <span id="loadingPct" class="text-xs font-semibold text-blue-500 tabular-nums shrink-0">0%</span>
+    </div>
+
+    <!-- Reflowed Reader Stream -->
+    <article id="readerStream" class="reader-content hidden"></article>
+  </main>
+
+  <!-- Floating Bottom Pill -->
+  <div id="floatingBar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg">
+    <button id="pagePillBtn" type="button" class="text-xs font-semibold px-2 py-1 rounded-full hover:bg-[var(--bg-main)] transition-colors tabular-nums">
+      Page 1 of 1
+    </button>
+    <span class="w-px h-4 bg-[var(--border-subtle)]"></span>
+    <button id="backToTopBtn" type="button" class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors" aria-label="Back to top">
+      <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+    </button>
+  </div>
+
+  <!-- Aa Settings Drawer -->
+  <div id="settingsBackdrop" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs">
+    <div class="fixed bottom-0 left-0 right-0 max-w-xl mx-auto rounded-t-2xl bg-[var(--bg-main)] border-t border-[var(--border-subtle)] p-5 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold">Reading Settings</h3>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Theme -->
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Theme</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-theme-choice="light" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-white text-slate-900">Light</button>
+          <button type="button" data-theme-choice="sepia" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#f8f1e3] text-[#3b2f2f]">Sepia</button>
+          <button type="button" data-theme-choice="dark" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#131314] text-slate-100">Dark</button>
+        </div>
+      </div>
+
+      <!-- Font Size -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <label class="text-xs font-medium text-[var(--text-secondary)]">Font Size</label>
+          <span id="fontSizeLabel" class="text-xs font-semibold tabular-nums">18px</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button id="fontDownBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold">A-</button>
+          <input id="fontSizeSlider" type="range" min="14" max="28" value="18" class="flex-1 accent-blue-500" />
+          <button id="fontUpBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold">A+</button>
+        </div>
+      </div>
+
+      <!-- Font Family -->
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Font Family</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-font-choice="sans" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold">Modern AI (Inter)</button>
+          <button type="button" data-font-choice="serif" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold font-serif">Book Serif (Literata)</button>
+        </div>
+      </div>
+
+      <!-- Toggles -->
+      <div class="space-y-3 pt-1 border-t border-[var(--border-subtle)]">
+        <label class="flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-xs font-semibold">Proportional Image Scale</div>
+            <div class="text-[11px] text-[var(--text-secondary)]">Keep logos &amp; figures at exact original PDF ratio</div>
+          </div>
+          <input id="proportionalImagesToggle" type="checkbox" checked class="w-4 h-4 accent-blue-500" />
+        </label>
+
+        <label class="flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-xs font-semibold">Preserve PDF Text Colors</div>
+            <div class="text-[11px] text-[var(--text-secondary)]">Keep headings, links &amp; callout accents</div>
+          </div>
+          <input id="preserveColorsToggle" type="checkbox" checked class="w-4 h-4 accent-blue-500" />
+        </label>
+
+        <div class="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-semibold">Library &amp; Folder</div>
+            <button id="settingsSelectFolderBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-blue-600 hover:bg-blue-500 text-white transition-colors">
+              Select Folder
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-lib-view="grid" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium">Grid View</button>
+            <button type="button" data-lib-view="list" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium">List View</button>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[var(--text-secondary)]">Grid Size</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-grid-size="small" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">S</button>
+              <button type="button" data-grid-size="medium" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">M</button>
+              <button type="button" data-grid-size="large" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">L</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="text-xs font-semibold">On-Device ML Layout (ONNX)</div>
+              <div id="mlStatusText" class="text-[11px] text-[var(--text-secondary)]">No local model loaded (using Geometric Engine)</div>
+            </div>
+            <input id="mlLayoutToggle" type="checkbox" class="w-4 h-4 accent-blue-500" />
+          </label>
+          <div class="flex items-center gap-2">
+            <input id="mlModelFileInput" type="file" accept=".onnx" class="hidden" />
+            <button id="loadMlModelBtn" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors">
+              Load .onnx Model (Offline)
+            </button>
+            <button id="clearMlModelBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-red-400 hover:bg-red-500/10 transition-colors">
+              Remove
+            </button>
+            <button id="clearParseCacheBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors">
+              Clear Cache
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Jump to Page Modal -->
+  <div id="jumpModal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-xs rounded-2xl bg-[var(--bg-main)] border border-[var(--border-subtle)] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold">Jump to Page / Section</h3>
+        <button id="closeJumpBtn" type="button" class="text-[var(--text-secondary)]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <input id="jumpPageInput" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm outline-none focus:border-blue-500" />
+      <button id="executeJumpBtn" type="button" class="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold">Go</button>
+    </div>
+  </div>
+
+  <!-- Interactive PDF Cropper Modal -->
+  <div id="cropModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col">
+    <div class="flex items-center justify-between px-4 py-3 bg-[var(--bg-main)] border-b border-[var(--border-subtle)]">
+      <h3 id="cropModalTitle" class="text-sm font-bold">Crop Page</h3>
+      <div class="flex items-center gap-2">
+        <button id="resetCropBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Reset</button>
+        <button id="applyCropBtn" type="button" disabled class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 disabled:opacity-40 text-white">Insert into Stream</button>
+        <button id="closeCropBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+    <p class="text-center text-[11px] text-slate-300 py-2 bg-black/40">Drag a box over any table, formula, or diagram to insert it proportionally</p>
+    <div class="flex-1 overflow-auto flex items-start justify-center p-4">
+      <div id="cropStage" class="relative inline-block touch-none select-none shadow-2xl">
+        <canvas id="cropCanvas" class="max-w-full h-auto block rounded-lg"></canvas>
+        <div id="cropSelectionBox" class="crop-selection-box hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Image Lightbox -->
+  <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4">
+    <button id="closeLightboxBtn" type="button" class="self-end mb-3 p-2 rounded-full bg-white/10 text-white">
+      <i data-lucide="x" class="w-5 h-5"></i>
+    </button>
+    <img id="lightboxImg" src="" alt="" class="max-w-full max-h-[82vh] object-contain rounded-lg bg-white" />
+    <p id="lightboxCaption" class="mt-3 text-xs text-slate-300 text-center"></p>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg border border-white/10"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

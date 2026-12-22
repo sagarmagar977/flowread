@@ -18,7 +18,7 @@
   <header class="sticky top-0 z-40 backdrop-blur-md bg-[var(--bg-main)]/90 border-b border-[var(--border-subtle)] px-4 py-3">
     <div class="max-w-2xl mx-auto flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
-        <button id="backToLibraryBtn" type="button" class="hidden w-8 h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 flex items-center justify-center shrink-0 transition-colors" aria-label="Back to Library">
+        <button id="backToLibraryBtn" type="button" class="hidden w-8 h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center shrink-0 transition-colors" aria-label="Back to Library">
           <i data-lucide="arrow-left" class="w-4 h-4"></i>
         </button>
         <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -31,11 +31,11 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="openFileBtn" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors flex items-center gap-1.5">
+        <button id="openFileBtn" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors flex items-center gap-1.5">
           <i data-lucide="upload" class="w-3.5 h-3.5"></i>
           <span>Open</span>
         </button>
-        <button id="settingsBtn" type="button" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 flex items-center justify-center text-sm font-semibold transition-colors" aria-label="Reading Settings">
+        <button id="settingsBtn" type="button" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer flex items-center justify-center text-sm font-semibold transition-colors" aria-label="Reading Settings">
           Aa
         </button>
       </div>
@@ -59,15 +59,15 @@
         </p>
 
         <div class="flex flex-wrap items-center justify-center gap-2.5">
-          <button id="emptyFolderBtn" type="button" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+          <button id="emptyFolderBtn" type="button" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 cursor-pointer text-white text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
             <i data-lucide="folder" class="w-4 h-4"></i>
             <span>Select Book Folder</span>
           </button>
-          <button id="emptyOpenBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 text-sm font-medium transition-colors flex items-center gap-2">
+          <button id="emptyOpenBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors flex items-center gap-2">
             <i data-lucide="file-plus" class="w-4 h-4"></i>
             <span>Open Single File</span>
           </button>
-          <button id="sampleBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 text-sm font-medium transition-colors">
+          <button id="sampleBtn" type="button" class="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer text-sm font-medium transition-colors">
             Sample Demo
           </button>
         </div>
@@ -90,15 +90,15 @@
           <p id="libraryCountText" class="text-[11px] text-[var(--text-secondary)]">0 books</p>
         </div>
         <div class="flex items-center gap-1.5">
-          <select id="librarySortSelect" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500">
+          <select id="librarySortSelect" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] outline-none focus:border-blue-500 cursor-pointer">
             <option value="name">Sort: Name</option>
             <option value="added">Sort: Modified</option>
             <option value="opened">Sort: Last Opened</option>
           </select>
-          <button id="changeFolderBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors">
+          <button id="changeFolderBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
             Folder
           </button>
-          <button id="toggleViewModeBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors" aria-label="Toggle Grid or List">
+          <button id="toggleViewModeBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors" aria-label="Toggle Grid or List">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
           </button>
         </div>
@@ -144,9 +144,9 @@
       <div>
         <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Theme</label>
         <div class="grid grid-cols-3 gap-2">
-          <button type="button" data-theme-choice="light" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-white text-slate-900">Light</button>
-          <button type="button" data-theme-choice="sepia" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#f8f1e3] text-[#3b2f2f]">Sepia</button>
-          <button type="button" data-theme-choice="dark" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#131314] text-slate-100">Dark</button>
+          <button type="button" data-theme-choice="light" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-white text-slate-900 cursor-pointer">Light</button>
+          <button type="button" data-theme-choice="sepia" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#f8f1e3] text-[#3b2f2f] cursor-pointer">Sepia</button>
+          <button type="button" data-theme-choice="dark" class="theme-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold bg-[#131314] text-slate-100 cursor-pointer">Dark</button>
         </div>
       </div>
 
@@ -157,9 +157,9 @@
           <span id="fontSizeLabel" class="text-xs font-semibold tabular-nums">18px</span>
         </div>
         <div class="flex items-center gap-3">
-          <button id="fontDownBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold">A-</button>
+          <button id="fontDownBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer text-xs font-bold">A-</button>
           <input id="fontSizeSlider" type="range" min="14" max="28" value="18" class="flex-1 accent-blue-500" />
-          <button id="fontUpBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold">A+</button>
+          <button id="fontUpBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer text-xs font-bold">A+</button>
         </div>
       </div>
 
@@ -167,8 +167,8 @@
       <div>
         <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Font Family</label>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-font-choice="sans" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold">Modern AI (Inter)</button>
-          <button type="button" data-font-choice="serif" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold font-serif">Book Serif (Literata)</button>
+          <button type="button" data-font-choice="sans" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold cursor-pointer">Modern AI (Inter)</button>
+          <button type="button" data-font-choice="serif" class="font-btn py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-serif cursor-pointer">Book Serif (Literata)</button>
         </div>
       </div>
 
@@ -193,20 +193,21 @@
         <div class="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
           <div class="flex items-center justify-between">
             <div class="text-xs font-semibold">Library &amp; Folder</div>
-            <button id="settingsSelectFolderBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-blue-600 hover:bg-blue-500 text-white transition-colors">
-              Select Folder
+            <button id="addFolderPathBtn" type="button" class="shrink-0 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 cursor-pointer text-white transition-colors">
+              + Add folder
             </button>
           </div>
+          <div id="savedFolders" class="flex flex-col gap-2" aria-label="Saved folders"></div>
           <div class="grid grid-cols-2 gap-2">
-            <button type="button" data-lib-view="grid" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium">Grid View</button>
-            <button type="button" data-lib-view="list" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium">List View</button>
+            <button type="button" data-lib-view="grid" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium cursor-pointer">Grid View</button>
+            <button type="button" data-lib-view="list" class="lib-view-btn py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium cursor-pointer">List View</button>
           </div>
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] text-[var(--text-secondary)]">Grid Size</span>
             <div class="flex items-center gap-1">
-              <button type="button" data-grid-size="small" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">S</button>
-              <button type="button" data-grid-size="medium" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">M</button>
-              <button type="button" data-grid-size="large" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium">L</button>
+              <button type="button" data-grid-size="small" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium cursor-pointer">S</button>
+              <button type="button" data-grid-size="medium" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium cursor-pointer">M</button>
+              <button type="button" data-grid-size="large" class="grid-size-btn px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-medium cursor-pointer">L</button>
             </div>
           </div>
         </div>
@@ -221,13 +222,13 @@
           </label>
           <div class="flex items-center gap-2">
             <input id="mlModelFileInput" type="file" accept=".onnx" class="hidden" />
-            <button id="loadMlModelBtn" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors">
+            <button id="loadMlModelBtn" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
               Load .onnx Model (Offline)
             </button>
             <button id="clearMlModelBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-red-400 hover:bg-red-500/10 transition-colors">
               Remove
             </button>
-            <button id="clearParseCacheBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 transition-colors">
+            <button id="clearParseCacheBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
               Clear Cache
             </button>
           </div>
@@ -255,9 +256,9 @@
     <div class="flex items-center justify-between px-4 py-3 bg-[var(--bg-main)] border-b border-[var(--border-subtle)]">
       <h3 id="cropModalTitle" class="text-sm font-bold">Crop Page</h3>
       <div class="flex items-center gap-2">
-        <button id="resetCropBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Reset</button>
+        <button id="resetCropBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">Reset</button>
         <button id="applyCropBtn" type="button" disabled class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 disabled:opacity-40 text-white">Insert into Stream</button>
-        <button id="closeCropBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)]">
+        <button id="closeCropBtn" type="button" class="p-1.5 rounded-lg bg-[var(--bg-surface)] cursor-pointer">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
@@ -273,7 +274,7 @@
 
   <!-- Fullscreen Image Lightbox -->
   <div id="lightboxModal" class="hidden fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4">
-    <button id="closeLightboxBtn" type="button" class="self-end mb-3 p-2 rounded-full bg-white/10 text-white">
+    <button id="closeLightboxBtn" type="button" class="self-end mb-3 p-2 rounded-full bg-white/10 text-white cursor-pointer">
       <i data-lucide="x" class="w-5 h-5"></i>
     </button>
     <img id="lightboxImg" src="" alt="" class="max-w-full max-h-[82vh] object-contain rounded-lg bg-white" />

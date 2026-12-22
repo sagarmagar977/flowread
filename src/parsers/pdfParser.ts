@@ -90,8 +90,32 @@ export async function parsePdfFile(file: File, callbacks: ParseCallbacks): Promi
     totalPages,
   });
 
-  const FIRST_BATCH = Math.min(3, totalPages);
-  for (let p = 1; p <= FIRST_BATCH; p++) {
+  // Preserve the original PDF cover as an image and begin text/layout parsing on page 2.
+  const sourceFirstPage = await pdfDoc.getPage(1);
+  const sourceViewport = sourceFirstPage.getViewport({ scale: 1.5 });
+  const coverCanvas = document.createElement('canvas');
+  coverCanvas.width = Math.ceil(sourceViewport.width);
+  coverCanvas.height = Math.ceil(sourceViewport.height);
+  const coverContext = coverCanvas.getContext('2d');
+  if (!coverContext) throw new Error('Could not render the PDF cover page.');
+  coverContext.fillStyle = '#fff';
+  coverContext.fillRect(0, 0, coverCanvas.width, coverCanvas.height);
+  await sourceFirstPage.render({ canvasContext: coverContext, viewport: sourceViewport, canvas: coverCanvas }).promise;
+  callbacks.onPageReady({
+    pageNumber: 1,
+    label: 'COVER',
+    blocks: [{
+      type: 'figure',
+      src: coverCanvas.toDataURL('image/jpeg', 0.88),
+      caption: `${file.name} — first page`,
+      widthRatio: 1,
+      aspectRatio: sourceViewport.width / sourceViewport.height,
+    }],
+  });
+  callbacks.onProgress(1, totalPages);
+
+  const FIRST_BATCH = Math.min(4, totalPages);
+  for (let p = 2; p <= FIRST_BATCH; p++) {
     if (callbacks.isCancelled?.()) return;
     const page = await pdfDoc.getPage(p);
     if (callbacks.isCancelled?.()) return;
@@ -711,6 +735,10 @@ function computeZoneMetrics(lines: Array<{ y: number; items: PdfTextItem[] }>, p
   const maxWidthRatio = Math.max(...bounds.map((b) => b.width)) / pageWidth;
   const isCenteredPage =
     bounds.length >= 2 &&
+    // Full prose pages often have ragged line widths whose midpoints happen to
+    // cluster around the page center. Reserve page-wide centering for short
+    // title/cover-like pages instead of allowing it to center body paragraphs.
+    bounds.length <= 12 &&
     centeredCount / bounds.length >= 0.72 &&
     leftSpread >= pageWidth * 0.035 &&
     maxWidthRatio < 0.76;
@@ -739,7 +767,7 @@ function detectAlignment(
     }
 
     const isSymmetric = Math.abs(mid - pageMid) <= pageWidth * 0.045;
-    if (isSymmetric && (metrics.isCenteredPage || minX > metrics.contentLeft + 24)) {
+    if (isSymmetric && (metrics.isCenteredPage || width < zoneWidth * 0.42)) {
       return 'center';
     }
 
@@ -761,14 +789,42 @@ function detectAlignment(
 
 function groupItemsIntoLines(items: PdfTextItem[], medianHeight: number): Array<{ y: number; items: PdfTextItem[] }> {
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
-  const lines: Array<{ y: number; items: PdfTextItem[] }> = [];
+  const rows: Array<{ y: number; items: PdfTextItem[] }> = [];
   for (const item of sorted) {
-    const last = lines[lines.length - 1];
+    const last = rows[rows.length - 1];
     if (last && Math.abs(item.y - last.y) <= medianHeight * 0.55) {
       last.items.push(item);
     } else {
-      lines.push({ y: item.y, items: [item] });
+      rows.push({ y: item.y, items: [item] });
     }
+  }
+
+  // A visual line can contain two columns at the same Y. Split it when there
+  // is a real style boundary (accent color, italic, or a clear size change),
+  // while keeping ordinary mixed runs and inline links together.
+  const lines: Array<{ y: number; items: PdfTextItem[] }> = [];
+  for (const row of rows) {
+    const ordered = [...row.items].sort((a, b) => a.x - b.x);
+    let chunk: PdfTextItem[] = [];
+    let previous: PdfTextItem | undefined;
+    const flush = () => {
+      if (chunk.length) lines.push({ y: row.y, items: chunk });
+      chunk = [];
+    };
+    for (const item of ordered) {
+      const gap = previous ? item.x - (previous.x + previous.width) : 0;
+      const colorChanged = Boolean(previous?.color && item.color &&
+        (previous.color.r !== item.color.r || previous.color.g !== item.color.g || previous.color.b !== item.color.b));
+      const styleChanged = Boolean(previous && (
+        previous.isItalic !== item.isItalic ||
+        colorChanged ||
+        Math.abs(previous.height - item.height) >= medianHeight * 0.2
+      ));
+      if (chunk.length && gap > medianHeight * 0.12 && styleChanged) flush();
+      chunk.push(item);
+      previous = item;
+    }
+    flush();
   }
   return lines;
 }
@@ -903,6 +959,13 @@ function segmentPageIntoReadingRegions(
   horizontalRulesY: number[],
   pageNumber: number
 ): ContentBlock[] {
+  const proseHeights = textItems
+    .filter((item) => !item.isMono && item.height > 4 && item.height < 60)
+    .map((item) => item.height)
+    .sort((a, b) => a - b);
+  const proseMedianHeight = proseHeights.length
+    ? proseHeights[Math.floor(proseHeights.length / 2)]
+    : medianHeight;
   const allText = [...textItems].sort((a, b) => b.y - a.y || a.x - b.x);
 
   // 1. Detect Footer separator Y (only on horizontal rule OR bottom 14% running footer)
@@ -968,22 +1031,66 @@ function segmentPageIntoReadingRegions(
     tItems: PdfTextItem[],
     iItems: PdfImageItem[],
     preExtractedTables: Array<{ y: number; block: TableBlock }>,
-    zone: 'header' | 'body' | 'footer'
+    zone: 'header' | 'body' | 'footer',
+    forceParagraph = false
   ): void => {
     if (tItems.length === 0 && iItems.length === 0 && preExtractedTables.length === 0) return;
 
     const lines = groupItemsIntoLines(tItems, medianHeight);
     const zoneMetrics = computeZoneMetrics(lines, pageWidth);
 
+    // Pull quotes and other styled side regions can share Y coordinates with
+    // the body column. Extract multi-line accent/italic regions before line
+    // grouping so their runs do not get concatenated into neighboring prose.
+    const styledLines = lines.map((line) => {
+      const candidates = line.items.filter((item) =>
+        item.isItalic || (item.height >= medianHeight * 1.16 && item.color && isDistinctAccentColor(item.color.r, item.color.g, item.color.b))
+      );
+      const candidateShare = candidates.length / Math.max(1, line.items.length);
+      if (candidates.length < 2 || candidateShare < 0.65) return null;
+      const minX = Math.min(...candidates.map((item) => item.x));
+      const maxX = Math.max(...candidates.map((item) => item.x + item.width));
+      return { y: line.y, items: candidates, minX, maxX };
+    }).filter((line): line is { y: number; items: PdfTextItem[]; minX: number; maxX: number } => line !== null);
+
+    const styledRegions: Array<{ y: number; lines: typeof styledLines }> = [];
+    for (const line of styledLines) {
+      const lastRegion = styledRegions[styledRegions.length - 1];
+      const lastLine = lastRegion?.lines[lastRegion.lines.length - 1];
+      const sameRegion = lastLine &&
+        lastLine.y - line.y <= medianHeight * 2.8 &&
+        Math.min(lastLine.maxX, line.maxX) >= Math.max(lastLine.minX, line.minX) - medianHeight * 2;
+      if (sameRegion) lastRegion!.lines.push(line);
+      else styledRegions.push({ y: line.y, lines: [line] });
+    }
+
+    const styledItems = new Set<PdfTextItem>();
+    const calloutEntries: Array<{ kind: 'callout'; y: number; runs: TextRun[] }> = [];
+    for (const region of styledRegions) {
+      if (region.lines.length < 3) continue;
+      const runs: TextRun[] = [];
+      for (const line of region.lines) {
+        line.items.forEach((item) => styledItems.add(item));
+        appendLineRuns(runs, buildLineRuns([...line.items].sort((a, b) => a.x - b.x), medianHeight, false));
+      }
+      calloutEntries.push({ kind: 'callout', y: region.y, runs: normalizeRuns(runs) });
+    }
+    const contentLines = lines.flatMap((line) => {
+      const remaining = line.items.filter((item) => !styledItems.has(item));
+      return remaining.length ? [{ ...line, items: remaining }] : [];
+    });
+
     // Merge lines + images + tables sorted by descending Y so everything appears in reading order
     type StreamEntry =
       | { kind: 'line'; y: number; items: PdfTextItem[] }
       | { kind: 'image'; y: number; img: PdfImageItem }
+      | { kind: 'callout'; y: number; runs: TextRun[] }
       | { kind: 'table'; y: number; table: TableBlock };
 
     const entries: StreamEntry[] = [
-      ...lines.map((l) => ({ kind: 'line' as const, y: l.y, items: l.items })),
+      ...contentLines.map((l) => ({ kind: 'line' as const, y: l.y, items: l.items })),
       ...iItems.map((img) => ({ kind: 'image' as const, y: img.y, img })),
+      ...calloutEntries,
       ...preExtractedTables.map((t) => ({ kind: 'table' as const, y: t.y, table: t.block })),
     ].sort((a, b) => b.y - a.y);
 
@@ -1077,6 +1184,13 @@ function segmentPageIntoReadingRegions(
         continue;
       }
 
+      if (entry.kind === 'callout') {
+        flushAll();
+        blocks.push({ type: 'blockquote', runs: entry.runs });
+        lastLineY = entry.y;
+        continue;
+      }
+
       const lineItems = [...entry.items].sort((a, b) => a.x - b.x);
       const lineY = entry.y;
       const lineText = lineItems.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
@@ -1086,7 +1200,7 @@ function segmentPageIntoReadingRegions(
       const lineStartX = lineItems[0].x;
       const lastItem = lineItems[lineItems.length - 1];
       const lineEndX = lastItem.x + lastItem.width;
-      const lineAlign = detectAlignment(lineStartX, lineEndX, pageWidth, zoneMetrics);
+      const lineAlign = forceParagraph ? 'left' : detectAlignment(lineStartX, lineEndX, pageWidth, zoneMetrics);
       const leftIndentRatio = Math.max(0, (lineStartX - zoneMetrics.contentLeft) / pageWidth);
       const lineIsItalic =
         lineItems.filter((i) => i.isItalic && i.str.trim().length > 0).length /
@@ -1144,8 +1258,12 @@ function segmentPageIntoReadingRegions(
       }
 
       // Heading detection
+      const boldShare = lineItems.filter((item) => item.isBold).length / lineItems.length;
+      const accentShare = lineItems.filter((item) => item.color && isDistinctAccentColor(item.color.r, item.color.g, item.color.b)).length / lineItems.length;
       const isHeading =
-        avgHeight > medianHeight * 1.24 ||
+        (!forceParagraph && avgHeight > proseMedianHeight * 1.62 && lineText.length < 110 && !lineIsItalic) ||
+        (!forceParagraph && avgHeight > proseMedianHeight * 1.2 && lineText.length < 90 && boldShare >= 0.8 && !lineIsItalic) ||
+        (!forceParagraph && avgHeight > proseMedianHeight * 1.2 && lineText.length < 90 && accentShare >= 0.8 && !lineIsItalic) ||
         (zone === 'header' && avgHeight >= medianHeight * 1.05 && lineText.length < 100);
       if (isHeading && lineText.length < 140) {
         flushAll();
@@ -1228,6 +1346,7 @@ function segmentPageIntoReadingRegions(
       const firstWordWidth = firstWord.length * approxCharWidth;
       const wouldHaveFitPrevLine =
         lastLineY !== null &&
+        !forceParagraph &&
         !zoneMetrics.isCenteredPage &&
         lastLineEndX > 0 &&
         lastLineEndX + medianHeight * 0.6 + firstWordWidth < zoneMetrics.contentRight - medianHeight * 1.5;
@@ -1258,7 +1377,7 @@ function segmentPageIntoReadingRegions(
         indentChanged ||
         wouldHaveFitPrevLine ||
         (lineAlign === 'center' && currentParagraphRuns.length > 0) ||
-        (endsWithSentenceStop && isShortPreviousLine && verticalGap > medianHeight * 1.15)
+        (!forceParagraph && endsWithSentenceStop && isShortPreviousLine && verticalGap > medianHeight * 1.15)
       ) {
         flushParagraph();
       }
@@ -1300,7 +1419,53 @@ function segmentPageIntoReadingRegions(
       processStream(leftText, leftImgs, leftTables, zone);
       processStream(rightText, rightImgs, [], zone);
     } else {
-      processStream(remainingText, iItems, tables, zone);
+      // A pull quote or sidebar can create a two-column region for only part of
+      // a page. Whole-page gutter detection misses it because ordinary full-width
+      // paragraphs above and below cross the same gutter. Search short vertical
+      // bands and split only the band where two independent text lanes coexist.
+      const lines = groupItemsIntoLines(remainingText, medianHeight);
+      const localBands: Array<{ top: number; bottom: number; split: number }> = [];
+      const windowSize = Math.min(10, lines.length);
+      for (let start = 0; start + windowSize <= lines.length; start++) {
+        const windowLines = lines.slice(start, start + windowSize);
+        const bandItems = windowLines.flatMap((line) => line.items);
+        const localSplit = findVerticalColumnGutter(bandItems, pageWidth, medianHeight, Math.max(3, Math.floor(minItemsPerCol * 0.6)));
+        if (localSplit !== null) {
+          localBands.push({ top: windowLines[0].y, bottom: windowLines[windowLines.length - 1].y, split: localSplit });
+        }
+      }
+
+      let localBand: { top: number; bottom: number; split: number } | null = null;
+      for (const candidate of localBands) {
+        if (localBand && Math.abs(localBand.split - candidate.split) <= pageWidth * 0.06 &&
+          candidate.top >= localBand.bottom - medianHeight * 1.5 && candidate.bottom <= localBand.top + medianHeight * 1.5) {
+          localBand.top = Math.max(localBand.top, candidate.top);
+          localBand.bottom = Math.min(localBand.bottom, candidate.bottom);
+        } else if (!localBand || candidate.top - candidate.bottom > localBand.top - localBand.bottom) {
+          localBand = { ...candidate };
+        }
+      }
+
+      if (!localBand) {
+        processStream(remainingText, iItems, tables, zone);
+        return;
+      }
+      const above = remainingText.filter((item) => item.y > localBand!.top);
+      const below = remainingText.filter((item) => item.y < localBand!.bottom);
+      const inBand = remainingText.filter((item) => item.y <= localBand!.top && item.y >= localBand!.bottom);
+      const left = inBand.filter((item) => item.x + item.width * 0.35 < localBand!.split);
+      const right = inBand.filter((item) => item.x + item.width * 0.35 >= localBand!.split);
+      const aboveImages = iItems.filter((img) => img.y > localBand!.top);
+      const belowImages = iItems.filter((img) => img.y < localBand!.bottom);
+      const inBandImages = iItems.filter((img) => img.y <= localBand!.top && img.y >= localBand!.bottom);
+      const aboveTables = tables.filter((table) => table.y > localBand!.top);
+      const belowTables = tables.filter((table) => table.y < localBand!.bottom);
+      const bandTables = tables.filter((table) => table.y <= localBand!.top && table.y >= localBand!.bottom);
+
+      processStream(above, aboveImages, aboveTables, zone);
+      processStream(left, inBandImages.filter((img) => img.x + img.width * 0.5 < localBand!.split), bandTables, zone, true);
+      processStream(right, inBandImages.filter((img) => img.x + img.width * 0.5 >= localBand!.split), [], zone);
+      processStream(below, belowImages, belowTables, zone);
     }
   };
 
