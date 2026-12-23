@@ -13,8 +13,28 @@ import type {
 import { isDistinctAccentColor } from '../utils/color';
 import { detectPageLayout, isMlModelLoaded, type LayoutBox } from '../ml/onnxLayout';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
+const toHexPolyfill = `if (!Uint8Array.prototype.toHex) {
+  Uint8Array.prototype.toHex = function () {
+    let s = '';
+    for (let i = 0; i < this.length; i++) s += this[i].toString(16).padStart(2, '0');
+    return s;
+  };
+}`;
+const uint8Proto = Uint8Array.prototype as unknown as { toHex?: (this: Uint8Array) => string };
+if (!uint8Proto.toHex) {
+  uint8Proto.toHex = function (this: Uint8Array) {
+    let s = '';
+    for (let i = 0; i < this.length; i++) s += this[i].toString(16).padStart(2, '0');
+    return s;
+  };
+}
+const workerAbsUrl = new URL(pdfWorkerUrl, window.location.href).href;
+const workerBlob = new Blob([`${toHexPolyfill}\nimport ${JSON.stringify(workerAbsUrl)};`], {
+  type: 'text/javascript',
+});
+pdfjsLib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(workerBlob), {
+  type: 'module',
+});
 let mlLayoutEnabled = false;
 
 export function setMlLayoutEnabled(enabled: boolean): void {
@@ -1204,7 +1224,7 @@ function segmentPageIntoReadingRegions(
       const leftIndentRatio = Math.max(0, (lineStartX - zoneMetrics.contentLeft) / pageWidth);
       const lineIsItalic =
         lineItems.filter((i) => i.isItalic && i.str.trim().length > 0).length /
-          Math.max(1, lineItems.filter((i) => i.str.trim().length > 0).length) >=
+        Math.max(1, lineItems.filter((i) => i.str.trim().length > 0).length) >=
         0.6;
 
       // TOC row detection (handles tight dots, spaced dots ". . . .", and right-aligned page numbers)
@@ -1222,13 +1242,13 @@ function segmentPageIntoReadingRegions(
         const pageLabel = tocDotMatch ? tocDotMatch[2] : lastItem.str.trim();
         const titleRuns = tocDotMatch
           ? [
-              {
-                text: tocDotMatch[1].replace(/(?:\.\s*){2,}|…+/g, '').trim(),
-                isMono: false,
-                isBold: lineItems[0].isBold,
-                color: lineItems[0].color,
-              },
-            ]
+            {
+              text: tocDotMatch[1].replace(/(?:\.\s*){2,}|…+/g, '').trim(),
+              isMono: false,
+              isBold: lineItems[0].isBold,
+              color: lineItems[0].color,
+            },
+          ]
           : buildLineRuns(lineItems.slice(0, -1), medianHeight, true);
 
         blocks.push({
