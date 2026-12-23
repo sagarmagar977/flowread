@@ -1,0 +1,19 @@
+{
+  "name": "FlowRead — Document Reflow Reader",
+  "short_name": "FlowRead",
+  "description": "Mobile-first offline document reflow reader for PDF, DOCX, EPUB, Markdown, and TXT.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#131314",
+  "theme_color": "#131314",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

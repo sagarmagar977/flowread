@@ -1,4 +1,4 @@
-import './styles/main.css';
+
 import { createIcons, icons } from 'lucide';
 import {
   clearMlLayoutModel,
@@ -432,13 +432,13 @@ function initApp(): void {
         if (saved) { book.thumbnailUrl = saved; setBookThumbnail(book.id, saved); }
         return getBookThumbnail(book);
       }).then((url) => {
-          if (!url || token !== thumbnailRenderToken) return;
-          const img = document.createElement('img');
-          img.src = url;
-          img.alt = book.name;
-          img.className = 'w-full h-full object-cover object-top bg-white';
-          thumbWrap.innerHTML = '';
-          thumbWrap.appendChild(img);
+        if (!url || token !== thumbnailRenderToken) return;
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = book.name;
+        img.className = 'w-full h-full object-cover object-top bg-white';
+        thumbWrap.innerHTML = '';
+        thumbWrap.appendChild(img);
       }).catch(() => undefined);
     });
   }
@@ -884,6 +884,7 @@ function initApp(): void {
   function renderSavedFolders(): void {
     savedFoldersEl.innerHTML = '';
     libraryFolderSelect.replaceChildren(new Option('All documents', '__all_documents__'));
+    settings.folderPaths = [...new Set(settings.folderPaths.filter((name) => typeof name === 'string' && name.trim()))];
     settings.folderPaths.forEach((name, index) => {
       libraryFolderSelect.add(new Option(name, name));
       const row = document.createElement('div');
@@ -894,16 +895,18 @@ function initApp(): void {
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs hover:border-blue-500'; edit.textContent = 'Edit';
       edit.addEventListener('click', () => { void (async () => { settings.folderPaths.splice(index, 1); await deleteFolderHandle(name).catch(() => undefined); await deleteFolderSnapshot(name).catch(() => undefined); folderHandles.delete(name); saveSettings(settings); renderSavedFolders(); await chooseFolder(); })(); });
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs text-red-400 hover:bg-red-500/10'; remove.textContent = 'Delete';
-      remove.addEventListener('click', () => { void (async () => {
-        if (isNativeAndroid()) {
-          const folder = (await listNativeFolders()).find((entry) => entry.name === name);
-          if (folder) await removeNativeFolder(folder.uri);
-        }
-        settings.folderPaths.splice(index, 1); folderHandles.delete(name);
-        await deleteFolderHandle(name).catch(() => undefined);
-        await deleteFolderSnapshot(name).catch(() => undefined);
-        saveSettings(settings); renderSavedFolders();
-      })(); });
+      remove.addEventListener('click', () => {
+        void (async () => {
+          if (isNativeAndroid()) {
+            const folder = (await listNativeFolders()).find((entry) => entry.name === name);
+            if (folder) await removeNativeFolder(folder.uri);
+          }
+          settings.folderPaths.splice(index, 1); folderHandles.delete(name);
+          await deleteFolderHandle(name).catch(() => undefined);
+          await deleteFolderSnapshot(name).catch(() => undefined);
+          saveSettings(settings); renderSavedFolders();
+        })();
+      });
       row.append(open, edit, remove); savedFoldersEl.appendChild(row);
     });
     libraryFolderSelect.add(new Option('+ Add folder…', '__add_folder__'));
@@ -1135,14 +1138,122 @@ function initApp(): void {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
+  // Fullscreen toggle in document view mode
+  const fullscreenBtn = document.getElementById('fullscreenBtn') as HTMLButtonElement | null;
+  const syncFullscreenUi = (active: boolean) => {
+    document.documentElement.classList.toggle('is-fullscreen', active);
+    if (!fullscreenBtn) return;
+    fullscreenBtn.innerHTML = `<i data-lucide="${active ? 'minimize-2' : 'maximize-2'}" class="w-3.5 h-3.5"></i>`;
+    fullscreenBtn.setAttribute('aria-label', active ? 'Exit Fullscreen' : 'Toggle Fullscreen');
+    fullscreenBtn.setAttribute('title', active ? 'Exit Fullscreen' : 'Toggle Fullscreen');
+    createIcons({ icons });
+  };
+
+  fullscreenBtn?.addEventListener('click', async () => {
+    const isCurrentlyFullscreen =
+      Boolean(document.fullscreenElement) || document.documentElement.classList.contains('is-fullscreen');
+    if (isCurrentlyFullscreen) {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => undefined);
+      }
+      syncFullscreenUi(false);
+    } else {
+      if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen().catch(() => undefined);
+      }
+      syncFullscreenUi(true);
+    }
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && document.documentElement.classList.contains('is-fullscreen')) {
+      syncFullscreenUi(false);
+    } else if (document.fullscreenElement) {
+      syncFullscreenUi(true);
+    }
+  });
+
+  // PWA Install / Offline App Shortcut
+  interface BeforeInstallPromptEvent extends Event {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  }
+  let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+  const installAppBtn = document.getElementById('installAppBtn') as HTMLButtonElement | null;
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((navigator as unknown as { standalone?: boolean }).standalone);
+
+  if (!isNativeAndroid() && !isStandalone && installAppBtn) {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e as BeforeInstallPromptEvent;
+      installAppBtn.classList.remove('hidden');
+    });
+
+    // On iOS Safari (no beforeinstallprompt), still show button with instructions
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    if (isIos) {
+      installAppBtn.classList.remove('hidden');
+    }
+
+    installAppBtn.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          installAppBtn.classList.add('hidden');
+          showToast('FlowRead installed as offline app');
+        }
+        deferredInstallPrompt = null;
+      } else {
+        showToast('Tap Share → "Add to Home Screen" to install offline');
+      }
+    });
+  }
+
+  // Register Service Worker for offline PWA support in browser
+  if (!isNativeAndroid() && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  }
+
   window.addEventListener('scroll', updateScrollIndicators, { passive: true });
 
   // Init
   applySettingsToDom();
   createIcons({ icons });
+  document.documentElement.classList.add('app-ready');
 
-  // Restore last opened folder view on startup
-  if (settings.lastOpenedFolder) {
+  // Android's SAF URI grants live in native preferences while the visible list
+  // lives in WebView storage. Reconcile them on every launch so folders survive
+  // process restarts and the library can restore all saved Android folders.
+  if (isNativeAndroid()) {
+    void (async () => {
+      try {
+        const nativeFolders = await listNativeFolders();
+        const names = [...new Set(nativeFolders.map((folder) => folder.name).filter(Boolean))];
+        const merged = [...new Set([...settings.folderPaths, ...names])];
+        if (merged.length !== settings.folderPaths.length) {
+          settings.folderPaths = merged;
+          saveSettings(settings);
+        }
+        renderSavedFolders();
+
+        if (names.length > 0) {
+          settings.lastOpenedFolder = '__all_documents__';
+          saveSettings(settings);
+          activeFolderName = 'All documents';
+          await openAllSavedFolders(false);
+        } else if (settings.lastOpenedFolder) {
+          activeFolderName = settings.lastOpenedFolder;
+          showLibraryView();
+          await openSavedFolder(settings.lastOpenedFolder, false);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not restore saved Android folders');
+      }
+    })();
+  } else if (settings.lastOpenedFolder) {
     activeFolderName = settings.lastOpenedFolder;
     showLibraryView();
     void openSavedFolder(settings.lastOpenedFolder, false);

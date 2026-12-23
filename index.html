@@ -6,11 +6,35 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>FlowRead — Universal Mobile Document Reflow Reader</title>
+  <meta name="theme-color" content="#131314" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FlowRead" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap"
     rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles/main.css" />
+  <style>
+    html {
+      background: #131314;
+    }
+
+    html:not(.app-ready) body {
+      opacity: 0;
+    }
+
+    html.app-ready body {
+      opacity: 1;
+      transition: opacity 0.12s ease;
+    }
+  </style>
+  <script>
+    setTimeout(function () { document.documentElement.classList.add('app-ready'); }, 1500);
+  </script>
 </head>
 
 <body class="min-h-screen antialiased selection:bg-blue-500/30">
@@ -152,8 +176,13 @@
       Page 1 of 1
     </button>
     <span class="w-px h-4 bg-[var(--border-subtle)]"></span>
-    <button id="backToTopBtn" type="button" class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors"
-      aria-label="Back to top">
+    <button id="fullscreenBtn" type="button"
+      class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer"
+      aria-label="Toggle Fullscreen" title="Toggle Fullscreen">
+      <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+    </button>
+    <button id="backToTopBtn" type="button"
+      class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer" aria-label="Back to top">
       <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
     </button>
   </div>
@@ -284,6 +313,10 @@
             <button id="clearParseCacheBtn" type="button"
               class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
               Clear Cache
+            </button>
+            <button id="installAppBtn" type="button"
+              class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer transition-colors">
+              Install Offline App
             </button>
           </div>
         </div>

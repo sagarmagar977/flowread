@@ -1,6 +1,7 @@
 package com.flowread.ai;
 
 import android.content.Intent;
+import android.content.UriPermission;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Base64;
@@ -40,13 +41,25 @@ public class FolderPickerPlugin extends Plugin {
         Uri uri = result.getData().getData();
         int flags = result.getData().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         try {
-            getContext().getContentResolver().takePersistableUriPermission(uri, flags);
-        } catch (SecurityException ignored) { }
-        List<String> saved = getSavedUris();
-        if (!saved.contains(uri.toString())) saved.add(uri.toString());
-        getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_URIS, TextUtils.join("\n", saved)).apply();
-        try { call.resolve(readFolder(uri)); }
-        catch (Exception error) { call.reject("Could not read selected folder", error); }
+            if (!hasPersistedReadPermission(uri)) {
+                if ((flags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+                    call.reject("Android did not grant persistent read access to this folder");
+                    return;
+                }
+                getContext().getContentResolver().takePersistableUriPermission(uri, flags);
+            }
+            if (!hasPersistedReadPermission(uri)) {
+                call.reject("Android could not keep access to this folder after closing the app");
+                return;
+            }
+            JSObject content = readFolder(uri);
+            List<String> saved = getSavedUris();
+            if (!saved.contains(uri.toString())) saved.add(uri.toString());
+            getContext().getSharedPreferences(PREFS, 0).edit().putString(KEY_URIS, TextUtils.join("\n", saved)).apply();
+            call.resolve(content);
+        } catch (Exception error) {
+            call.reject("Could not save persistent access to the selected folder", error);
+        }
     }
 
     @PluginMethod
@@ -55,7 +68,7 @@ public class FolderPickerPlugin extends Plugin {
         for (String value : getSavedUris()) {
             Uri uri = Uri.parse(value);
             DocumentFile directory = DocumentFile.fromTreeUri(getContext(), uri);
-            if (directory != null && directory.exists()) {
+            if (hasPersistedReadPermission(uri) && directory != null && directory.exists() && directory.canRead()) {
                 JSObject row = new JSObject();
                 row.put("uri", value);
                 row.put("name", directory.getName() == null ? "Documents" : directory.getName());
@@ -93,6 +106,13 @@ public class FolderPickerPlugin extends Plugin {
         List<String> values = new ArrayList<>();
         if (raw != null && !raw.isEmpty()) for (String line : raw.split("\n")) if (!line.isEmpty()) values.add(line);
         return values;
+    }
+
+    private boolean hasPersistedReadPermission(Uri uri) {
+        for (UriPermission permission : getContext().getContentResolver().getPersistedUriPermissions()) {
+            if (permission.getUri().equals(uri) && permission.isReadPermission()) return true;
+        }
+        return false;
     }
 
     private JSObject readFolder(Uri uri) {

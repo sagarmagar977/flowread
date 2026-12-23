@@ -323,3 +323,12 @@ header {
   background: var(--border-subtle);
   border-radius: 9999px;
 }
+
+/* Distraction-free fullscreen reader mode */
+html.is-fullscreen header {
+  display: none;
+}
+
+html.is-fullscreen main {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+}
