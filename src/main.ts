@@ -1,10 +1,6 @@
 
 import { createIcons, icons } from 'lucide';
-import {
-  clearMlLayoutModel,
-  initMlLayoutFromStorage,
-  loadMlLayoutFromFile,
-} from './ml/onnxLayout';
+const loadOnnxModule = () => import('./ml/onnxLayout');
 import { detectDocumentFormat, parseDocumentFile } from './parsers';
 import { setMlLayoutEnabled } from './parsers/pdfParser';
 import type {
@@ -1087,6 +1083,7 @@ function initApp(): void {
 
     mlStatusText.textContent = `Loading ${file.name}...`;
     try {
+      const { loadMlLayoutFromFile } = await loadOnnxModule();
       const meta = await loadMlLayoutFromFile(file);
       updateMlStatusUi(meta);
       settings.useMlLayout = true;
@@ -1099,6 +1096,7 @@ function initApp(): void {
   });
 
   clearMlModelBtn.addEventListener('click', async () => {
+    const { clearMlLayoutModel } = await loadOnnxModule();
     await clearMlLayoutModel();
     updateMlStatusUi(null);
     settings.useMlLayout = false;
@@ -1111,7 +1109,8 @@ function initApp(): void {
     showToast('Cleared parsed document cache');
   });
 
-  void initMlLayoutFromStorage()
+  void loadOnnxModule()
+    .then(({ initMlLayoutFromStorage }) => initMlLayoutFromStorage())
     .then((meta) => updateMlStatusUi(meta))
     .catch(() => updateMlStatusUi(null));
 

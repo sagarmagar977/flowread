@@ -134,31 +134,46 @@ export async function parsePdfFile(file: File, callbacks: ParseCallbacks): Promi
   });
   callbacks.onProgress(1, totalPages);
 
-  const FIRST_BATCH = Math.min(4, totalPages);
-  for (let p = 2; p <= FIRST_BATCH; p++) {
-    if (callbacks.isCancelled?.()) return;
-    const page = await pdfDoc.getPage(p);
-    if (callbacks.isCancelled?.()) return;
-    const parsed = await extractPdfPage(page, p);
-    if (callbacks.isCancelled?.()) return;
-    callbacks.onPageReady(parsed);
-    callbacks.onProgress(p, totalPages);
-  }
+  const yieldFrame = () =>
+    new Promise<void>((resolve) =>
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 16)
+    );
 
-  for (let p = FIRST_BATCH + 1; p <= totalPages; p++) {
+  const FIRST_BATCH = Math.min(4, totalPages);
+  if (FIRST_BATCH >= 2) {
+    const firstPages = await Promise.all(
+      Array.from({ length: FIRST_BATCH - 1 }, async (_, idx) => {
+        const p = idx + 2;
+        const page = await pdfDoc.getPage(p);
+        return extractPdfPage(page, p);
+      })
+    );
     if (callbacks.isCancelled?.()) return;
-    const page = await pdfDoc.getPage(p);
-    if (callbacks.isCancelled?.()) return;
-    const parsed = await extractPdfPage(page, p);
-    if (callbacks.isCancelled?.()) return;
-    callbacks.onPageReady(parsed);
-    callbacks.onProgress(p, totalPages);
-    if (p % 3 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const parsed of firstPages) {
+      callbacks.onPageReady(parsed);
+      callbacks.onProgress(parsed.pageNumber, totalPages);
     }
   }
-}
 
+  const CONCURRENCY = 3;
+  for (let start = FIRST_BATCH + 1; start <= totalPages; start += CONCURRENCY) {
+    if (callbacks.isCancelled?.()) return;
+    const end = Math.min(totalPages, start + CONCURRENCY - 1);
+    const batch = await Promise.all(
+      Array.from({ length: end - start + 1 }, async (_, idx) => {
+        const p = start + idx;
+        const page = await pdfDoc.getPage(p);
+        return extractPdfPage(page, p);
+      })
+    );
+    if (callbacks.isCancelled?.()) return;
+    for (const parsed of batch) {
+      callbacks.onPageReady(parsed);
+      callbacks.onProgress(parsed.pageNumber, totalPages);
+    }
+    await yieldFrame();
+  }
+}
 function multiplyMatrix(m1: number[], m2: number[]): number[] {
   return [
     m1[0] * m2[0] + m1[2] * m2[1],
@@ -201,7 +216,7 @@ function convertPdfImageObjToDataUrl(imgObj: {
 
     if (imgObj.bitmap) {
       ctx.drawImage(imgObj.bitmap, 0, 0);
-      return canvas.toDataURL('image/png');
+      return canvas.toDataURL('image/webp', 0.85);
     }
 
     if (imgObj.data) {
