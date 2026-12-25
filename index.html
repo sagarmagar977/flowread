@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>FlowRead — Universal Mobile Document Reflow Reader</title>
+  <title>FlowRead - Universal Mobile Document Reflow Reader</title>
   <meta name="theme-color" content="#131314" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -170,10 +170,26 @@
 
   <!-- Floating Bottom Pill -->
   <div id="floatingBar"
-    class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg">
+    class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg">
+    <button id="previousPageBtn" type="button"
+      class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer" aria-label="Previous page" title="Previous page">
+      <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+    </button>
     <button id="pagePillBtn" type="button"
       class="text-xs font-semibold px-2 py-1 rounded-full hover:bg-[var(--bg-main)] transition-colors tabular-nums">
       Page 1 of 1
+    </button>
+    <button id="previousChapterBtn" type="button"
+      class="hidden p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer" aria-label="Previous chapter" title="Previous chapter">
+      <i data-lucide="chevrons-left" class="w-3.5 h-3.5"></i>
+    </button>
+    <button id="nextChapterBtn" type="button"
+      class="hidden p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer" aria-label="Next chapter" title="Next chapter">
+      <i data-lucide="chevrons-right" class="w-3.5 h-3.5"></i>
+    </button>
+    <button id="nextPageBtn" type="button"
+      class="p-1.5 rounded-full hover:bg-[var(--bg-main)] transition-colors cursor-pointer" aria-label="Next page" title="Next page">
+      <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
     </button>
     <span class="w-px h-4 bg-[var(--border-subtle)]"></span>
     <button id="fullscreenBtn" type="button"
@@ -292,33 +308,9 @@
         </div>
 
         <div class="pt-2 border-t border-[var(--border-subtle)] space-y-2">
-          <label class="flex items-center justify-between cursor-pointer">
-            <div>
-              <div class="text-xs font-semibold">On-Device ML Layout (ONNX)</div>
-              <div id="mlStatusText" class="text-[11px] text-[var(--text-secondary)]">No local model loaded (using
-                Geometric Engine)</div>
-            </div>
-            <input id="mlLayoutToggle" type="checkbox" class="w-4 h-4 accent-blue-500" />
-          </label>
-          <div class="flex items-center gap-2">
-            <input id="mlModelFileInput" type="file" accept=".onnx" class="hidden" />
-            <button id="loadMlModelBtn" type="button"
-              class="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
-              Load .onnx Model (Offline)
-            </button>
-            <button id="clearMlModelBtn" type="button"
-              class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-red-400 hover:bg-red-500/10 transition-colors">
-              Remove
-            </button>
-            <button id="clearParseCacheBtn" type="button"
-              class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer transition-colors">
-              Clear Cache
-            </button>
-            <button id="installAppBtn" type="button"
-              class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer transition-colors">
-              Install Offline App
-            </button>
-          </div>
+          <div class="text-xs font-semibold">Automatic layout review</div>
+          <p class="text-[11px] text-[var(--text-secondary)]">Pages are parsed with the fast geometric layout first. Complex or suspicious pages may receive an on-device ML review.</p>
+          <button id="clearParseCacheBtn" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-blue-500 cursor-pointer">Clear parsed pages</button>
         </div>
       </div>
     </div>

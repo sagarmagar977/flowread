@@ -4,3 +4,4 @@ dist/
 android/app/build/
 android/.gradle/
 brain/
+test_docs/

@@ -2,6 +2,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type {
   ContentBlock,
+  ChapterNavigationEntry,
   DocumentPage,
   FigureBlock,
   ParseCallbacks,
@@ -104,13 +105,21 @@ export async function parsePdfFile(file: File, callbacks: ParseCallbacks): Promi
   activePdfDoc = pdfDoc;
 
   const totalPages = pdfDoc.numPages;
+  const [chapters, pageLabels] = await Promise.all([
+    extractPdfOutline(pdfDoc, totalPages),
+    pdfDoc.getPageLabels().catch(() => null),
+  ]);
   callbacks.onMetadata({
     title: file.name,
     format: 'pdf',
     totalPages,
+    chapters,
+    pageLabels,
   });
 
-  // Preserve the original PDF cover as an image and begin text/layout parsing on page 2.
+  const skipPages = new Set(callbacks.skipPageNumbers ?? []);
+  const onlyPages = callbacks.onlyPageNumbers ? new Set(callbacks.onlyPageNumbers) : null;
+  if (!onlyPages && !skipPages.has(1)) {
   const sourceFirstPage = await pdfDoc.getPage(1);
   const sourceViewport = sourceFirstPage.getViewport({ scale: 1.5 });
   const coverCanvas = document.createElement('canvas');
@@ -133,45 +142,78 @@ export async function parsePdfFile(file: File, callbacks: ParseCallbacks): Promi
     }],
   });
   callbacks.onProgress(1, totalPages);
+  }
 
   const yieldFrame = () =>
     new Promise<void>((resolve) =>
       typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 16)
     );
 
-  const FIRST_BATCH = Math.min(4, totalPages);
-  if (FIRST_BATCH >= 2) {
-    const firstPages = await Promise.all(
-      Array.from({ length: FIRST_BATCH - 1 }, async (_, idx) => {
-        const p = idx + 2;
-        const page = await pdfDoc.getPage(p);
-        return extractPdfPage(page, p);
-      })
-    );
+  const pageNumbers = onlyPages
+    ? [...onlyPages].filter((n) => n > 1 && n <= totalPages).sort((a, b) => a - b)
+    : Array.from({ length: Math.max(0, totalPages - 1) }, (_, i) => i + 2).filter((n) => !skipPages.has(n));
+  const CONCURRENCY = 2;
+  for (let start = 0; start < pageNumbers.length; start += CONCURRENCY) {
     if (callbacks.isCancelled?.()) return;
-    for (const parsed of firstPages) {
-      callbacks.onPageReady(parsed);
-      callbacks.onProgress(parsed.pageNumber, totalPages);
-    }
-  }
-
-  const CONCURRENCY = 3;
-  for (let start = FIRST_BATCH + 1; start <= totalPages; start += CONCURRENCY) {
-    if (callbacks.isCancelled?.()) return;
-    const end = Math.min(totalPages, start + CONCURRENCY - 1);
+    const batchPages = pageNumbers.slice(start, start + CONCURRENCY);
     const batch = await Promise.all(
-      Array.from({ length: end - start + 1 }, async (_, idx) => {
-        const p = start + idx;
+      batchPages.map(async (p) => {
         const page = await pdfDoc.getPage(p);
         return extractPdfPage(page, p);
       })
     );
-    if (callbacks.isCancelled?.()) return;
     for (const parsed of batch) {
       callbacks.onPageReady(parsed);
       callbacks.onProgress(parsed.pageNumber, totalPages);
     }
     await yieldFrame();
+  }
+}
+
+async function extractPdfOutline(
+  pdfDoc: pdfjsLib.PDFDocumentProxy,
+  totalPages: number
+): Promise<ChapterNavigationEntry[]> {
+  try {
+    const outline = await pdfDoc.getOutline();
+    if (!outline?.length) return [];
+
+    const entries: Array<{ entry: ChapterNavigationEntry; depth: number }> = [];
+    const visit = async (items: typeof outline, depth: number): Promise<void> => {
+      for (const item of items) {
+        const title = item.title.trim();
+        if (depth <= 1 && title && !/^(table of contents|contents|index)$/i.test(title)) {
+          try {
+            const destination = typeof item.dest === 'string'
+              ? await pdfDoc.getDestination(item.dest)
+              : item.dest;
+            const pageRef = destination?.[0];
+            const pageNumber = typeof pageRef === 'number'
+              ? pageRef + 1
+              : pageRef
+                ? (await pdfDoc.getPageIndex(pageRef)) + 1
+                : 0;
+            if (pageNumber >= 1 && pageNumber <= totalPages) {
+              entries.push({ entry: { title, pageNumber, source: 'outline' }, depth });
+            }
+          } catch {
+            // Ignore malformed or external outline destinations.
+          }
+        }
+        if (item.items?.length) await visit(item.items, depth + 1);
+      }
+    };
+
+    await visit(outline, 0);
+    const topLevelEntries = entries.filter((item) => item.depth === 0);
+    const selectedEntries = topLevelEntries.length >= 2
+      ? topLevelEntries.map((item) => item.entry)
+      : entries.map((item) => item.entry);
+    const unique = new Map<string, ChapterNavigationEntry>();
+    for (const entry of selectedEntries) unique.set(`${entry.pageNumber}:${entry.title.toLowerCase()}`, entry);
+    return [...unique.values()].sort((a, b) => a.pageNumber - b.pageNumber);
+  } catch {
+    return [];
   }
 }
 function multiplyMatrix(m1: number[], m2: number[]): number[] {
@@ -333,6 +375,9 @@ async function extractPdfPage(page: pdfjsLib.PDFPageProxy, pageNumber: number): 
     let lastMoveY = 0;
 
     for (let i = 0; i < opList.fnArray.length; i++) {
+      if (i > 0 && i % 1800 === 0) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
       const fn = opList.fnArray[i];
       const args = opList.argsArray[i];
 
@@ -577,10 +622,43 @@ async function extractPdfPage(page: pdfjsLib.PDFPageProxy, pageNumber: number): 
     pageNumber
   );
 
+  const textBlockCount = blocks.filter((block) =>
+    block.type === 'paragraph' || block.type === 'heading' || block.type === 'list-item' || block.type === 'blockquote'
+  ).length;
+  const figureCount = blocks.filter((block) => block.type === 'figure').length;
+  const tableCount = blocks.filter((block) => block.type === 'table').length;
+  const inputChars = textItems.reduce((sum, item) => sum + item.str.length, 0);
+  const outputChars = blocks.reduce((sum, block) => {
+    if ('runs' in block) return sum + block.runs.reduce((n, run) => n + run.text.length, 0);
+    if (block.type === 'table') return sum + block.headers.join('').length + block.rows.flat().join('').length;
+    return sum;
+  }, 0);
+  const coverage = inputChars > 0 ? outputChars / inputChars : 1;
+  const lines = groupItemsIntoLines(textItems, medianHeight);
+  const leftLines = lines.filter((line) => {
+    const x = line.items.reduce((sum, item) => sum + item.x + item.width / 2, 0) / Math.max(1, line.items.length);
+    const width = Math.max(...line.items.map((item) => item.x + item.width)) - Math.min(...line.items.map((item) => item.x));
+    return x < pageWidth * 0.46 && width < pageWidth * 0.68;
+  });
+  const rightLines = lines.filter((line) => {
+    const x = line.items.reduce((sum, item) => sum + item.x + item.width / 2, 0) / Math.max(1, line.items.length);
+    const width = Math.max(...line.items.map((item) => item.x + item.width)) - Math.min(...line.items.map((item) => item.x));
+    return x > pageWidth * 0.54 && width < pageWidth * 0.68;
+  });
+  const reviewReasons: string[] = [];
+  if (inputChars > 180 && (coverage < 0.72 || coverage > 1.28)) reviewReasons.push('text-coverage-anomaly');
+  if (textItems.length > 35 && textBlockCount > Math.max(10, Math.floor(textItems.length / 3))) reviewReasons.push('fragmented-geometric-output');
+  if (leftLines.length >= 5 && rightLines.length >= 5 && Math.min(leftLines.length, rightLines.length) / Math.max(leftLines.length, rightLines.length) > 0.35) {
+    reviewReasons.push('possible-multi-column-order');
+  }
+  if ((horizontalRulesY.length >= 2 && textItems.length >= 20) || tableCount > 0) reviewReasons.push('table-like-structure');
+  if (figureCount > 0 && textBlockCount >= 5) reviewReasons.push('mixed-figures-and-text');
+
   return {
     pageNumber,
     blocks,
     supportsCrop: true,
+    reviewReasons,
   };
 }
 

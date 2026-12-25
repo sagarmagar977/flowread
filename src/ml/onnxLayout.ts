@@ -1,4 +1,5 @@
 import * as ort from 'onnxruntime-web';
+import ortWasmUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm?url';
 import {
   deleteLayoutModel,
   getLayoutModelMeta,
@@ -58,9 +59,15 @@ export function getLoadedModelMeta(): StoredModelMeta | null {
 }
 
 async function createSessionFromBytes(bytes: ArrayBuffer): Promise<ort.InferenceSession> {
-  // Single-threaded WASM avoids SharedArrayBuffer/COOP header requirements in Android WebView
+  // Keep single-threaded WASM for Android WebView compatibility,
+  // but run inference in a worker so it does not block the reader UI.
+  // Keep single-threaded WASM for Android WebView compatibility.
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.simd = true;
+  ort.env.wasm.wasmPaths = {
+    wasm: ortWasmUrl,
+  };
+  ort.env.wasm.proxy = true;
 
   const s = await ort.InferenceSession.create(new Uint8Array(bytes), {
     executionProviders: ['wasm'],
@@ -119,7 +126,8 @@ export async function initMlLayoutFromStorage(): Promise<StoredModelMeta | null>
     void saveLayoutModel(BUNDLED_MODEL_NAME, bytes).catch(() => undefined);
 
     return loadedMeta;
-  } catch {
+  } catch (error) {
+    console.error('ONNX model initialization failed:', error);
     return null;
   }
 }

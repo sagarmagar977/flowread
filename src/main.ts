@@ -1,9 +1,10 @@
 
 import { createIcons, icons } from 'lucide';
-const loadOnnxModule = () => import('./ml/onnxLayout');
+import { initMlLayoutFromStorage } from './ml/onnxLayout';
 import { detectDocumentFormat, parseDocumentFile } from './parsers';
 import { setMlLayoutEnabled } from './parsers/pdfParser';
 import type {
+  ChapterNavigationEntry,
   DocumentPage,
   FontFamilyMode,
   LibraryGridSize,
@@ -25,6 +26,8 @@ import {
   buildParseCacheKey,
   clearParseCache,
   getCachedDocument,
+  getCachedPages,
+  saveCachedPage,
   saveCachedDocument,
 } from './utils/parseCache';
 import {
@@ -43,6 +46,13 @@ import {
 
 const STORAGE_KEY = 'flowread_settings_v1';
 const LAST_OPENED_KEY = 'flowread_last_opened_v1';
+const READING_POSITIONS_KEY = 'flowread_reading_positions_v1';
+
+interface SavedReadingPosition {
+  pageNumber: number;
+  offsetRatio: number;
+  updatedAt: number;
+}
 
 interface SavedDirectoryHandle {
   name: string;
@@ -90,7 +100,7 @@ function loadSettings(): ReaderSettings {
     if (!raw) return { ...defaultSettings };
     const parsed: ReaderSettings = JSON.parse(raw);
     // Merge: default provides defaults, parsed overrides; lastOpenedFolder handled explicitly
-    const merged: ReaderSettings = { ...defaultSettings, ...parsed };
+    const merged: ReaderSettings = { ...defaultSettings, ...parsed, useMlLayout: true };
     // Ensure lastOpenedFolder is never undefined
     merged.lastOpenedFolder = merged.lastOpenedFolder || '';
     return merged;
@@ -212,6 +222,11 @@ function initApp(): void {
   let thumbnailRenderToken = 0;
   let activeParseSessionId = 0;
   let mlInitPromise: Promise<{ name: string; sizeBytes: number } | null> | null = null;
+  let activeResumeKey: string | null = null;
+  let pendingResumePosition: SavedReadingPosition | null = null;
+  let resumeSaveTimer: number | undefined;
+  let chapterNavigation: ChapterNavigationEntry[] = [];
+  let pendingPageNavigation: number | null = null;
 
   settings.folderPaths = Array.isArray(settings.folderPaths) ? settings.folderPaths : [];
 
@@ -232,6 +247,10 @@ function initApp(): void {
   const readerStreamEl = document.getElementById('readerStream')!;
   const floatingBarEl = document.getElementById('floatingBar')!;
   const pagePillBtn = document.getElementById('pagePillBtn')!;
+  const previousPageBtn = document.getElementById('previousPageBtn') as HTMLButtonElement;
+  const nextPageBtn = document.getElementById('nextPageBtn') as HTMLButtonElement;
+  const previousChapterBtn = document.getElementById('previousChapterBtn') as HTMLButtonElement;
+  const nextChapterBtn = document.getElementById('nextChapterBtn') as HTMLButtonElement;
   const progressBarEl = document.getElementById('readingProgressBar')!;
   const fileInput = document.getElementById('fileInput') as HTMLInputElement;
   const folderInput = document.getElementById('folderInput') as HTMLInputElement;
@@ -260,6 +279,212 @@ function initApp(): void {
     toastEl.classList.remove('hidden');
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => toastEl.classList.add('hidden'), 2600);
+  }
+
+  function loadReadingPositions(): Record<string, SavedReadingPosition> {
+    try {
+      const raw = localStorage.getItem(READING_POSITIONS_KEY);
+      return raw ? JSON.parse(raw) as Record<string, SavedReadingPosition> : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function getCurrentReadingPage(): HTMLElement | null {
+    const sections = readerStreamEl.querySelectorAll<HTMLElement>('section[data-page]');
+    const threshold = window.innerHeight * 0.35;
+    let current: HTMLElement | null = null;
+    sections.forEach((section) => {
+      if (section.getBoundingClientRect().top <= threshold) current = section;
+    });
+    return current;
+  }
+
+  function saveReadingPosition(): void {
+    if (!activeResumeKey || readerStreamEl.classList.contains('hidden')) return;
+    const current = getCurrentReadingPage();
+    if (!current) return;
+
+    const pageNumber = Number(current.dataset.page);
+    if (!Number.isFinite(pageNumber) || pageNumber < 1) return;
+    const pageTop = current.getBoundingClientRect().top + window.scrollY;
+    const offsetRatio = Math.max(0, Math.min(1, (window.scrollY - pageTop) / Math.max(1, current.offsetHeight)));
+    const positions = loadReadingPositions();
+    positions[activeResumeKey] = { pageNumber, offsetRatio, updatedAt: Date.now() };
+
+    // Keep localStorage small if a large library has many reading histories.
+    const entries = Object.entries(positions).sort((a, b) => b[1].updatedAt - a[1].updatedAt).slice(0, 100);
+    try {
+      localStorage.setItem(READING_POSITIONS_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      // Resume position is optional; keep the reader usable if storage is unavailable.
+    }
+  }
+
+  function scheduleReadingPositionSave(): void {
+    window.clearTimeout(resumeSaveTimer);
+    resumeSaveTimer = window.setTimeout(saveReadingPosition, 450);
+  }
+
+  function flushReadingPositionSave(): void {
+    window.clearTimeout(resumeSaveTimer);
+    saveReadingPosition();
+  }
+
+  function restoreReadingPosition(): boolean {
+    const saved = pendingResumePosition;
+    if (!saved) return false;
+    const anchor = document.getElementById(`page-anchor-${saved.pageNumber}`);
+    if (!anchor) return false;
+
+    const resumeKey = activeResumeKey;
+    pendingResumePosition = null;
+    anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (activeResumeKey !== resumeKey || readerStreamEl.classList.contains('hidden')) return;
+        const pageTop = anchor.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({
+          top: pageTop + saved.offsetRatio * Math.max(1, anchor.offsetHeight),
+          behavior: 'auto',
+        });
+        updateScrollIndicators();
+      });
+    });
+    return true;
+  }
+
+  function normalizeChapterTitle(value: string): string {
+    return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  function blockText(block: DocumentPage['blocks'][number]): string {
+    if ('runs' in block) return block.runs.map((run) => run.text).join(' ');
+    if (block.type === 'toc-row') return block.titleRuns.map((run) => run.text).join(' ');
+    if (block.type === 'table') return [...block.headers, ...block.rows.flat()].join(' ');
+    if (block.type === 'code') return block.code;
+    return block.caption;
+  }
+
+  function buildChapterIndexes(
+    pages: DocumentPage[],
+    outline: ChapterNavigationEntry[],
+    pageLabels: string[] | null,
+    total: number
+  ): { chapters: ChapterNavigationEntry[]; tocEntries: ChapterNavigationEntry[] } {
+    const textPages = pages.map((page) => ({
+      pageNumber: page.pageNumber,
+      hasContentsRows: page.blocks.some((block) => block.type === 'toc-row'),
+      text: normalizeChapterTitle(page.blocks.map(blockText).join(' ')),
+      headings: page.blocks
+        .filter((block) => block.type === 'heading')
+        .map((block) => normalizeChapterTitle(block.runs.map((run) => run.text).join(' '))),
+    }));
+    const tocEntries: ChapterNavigationEntry[] = [];
+    const seenToc = new Set<string>();
+
+    for (const page of pages) {
+      for (const block of page.blocks) {
+        if (block.type !== 'toc-row') continue;
+        const title = block.titleRuns.map((run) => run.text).join('').trim();
+        const normalizedTitle = normalizeChapterTitle(title);
+        if (normalizedTitle.length < 4) continue;
+
+        const printedLabel = block.pageLabel.trim();
+        const labelMatches = pageLabels
+          ?.map((label, index) => label.trim().toLowerCase() === printedLabel.toLowerCase() ? index + 1 : 0)
+          .filter((pageNumber) => pageNumber > 0) ?? [];
+        const contentMatches = textPages.filter((candidate) => {
+          if (candidate.hasContentsRows) return false;
+          return candidate.headings.includes(normalizedTitle) || candidate.text.includes(normalizedTitle);
+        });
+        const labeledContentMatch = contentMatches.find((candidate) => labelMatches.includes(candidate.pageNumber));
+        const contentMatch = labeledContentMatch ?? (contentMatches.length === 1 ? contentMatches[0] : null);
+        const labelMatch = labelMatches.length === 1 ? labelMatches[0] : 0;
+        const pageNumber = contentMatch?.pageNumber ?? labelMatch;
+        if (!pageNumber || pageNumber < 1 || pageNumber > total) continue;
+
+        const key = `${pageNumber}:${normalizedTitle}`;
+        if (seenToc.has(key)) continue;
+        seenToc.add(key);
+        tocEntries.push({ title, pageNumber, pageLabel: printedLabel, source: 'toc' });
+      }
+    }
+
+    const usableOutline = outline
+      .filter((entry) => entry.pageNumber >= 1 && entry.pageNumber <= total && normalizeChapterTitle(entry.title).length >= 3)
+      .sort((a, b) => a.pageNumber - b.pageNumber);
+    const chapters = usableOutline.length >= 2 ? usableOutline : tocEntries;
+    return { chapters, tocEntries };
+  }
+
+  function setChapterNavigation(entries: ChapterNavigationEntry[]): void {
+    const byPage = new Map<number, ChapterNavigationEntry>();
+    for (const entry of entries) {
+      if (entry.pageNumber >= 1 && entry.pageNumber <= totalPages && !byPage.has(entry.pageNumber)) {
+        byPage.set(entry.pageNumber, entry);
+      }
+    }
+    chapterNavigation = [...byPage.values()].sort((a, b) => a.pageNumber - b.pageNumber);
+    const available = chapterNavigation.length >= 2;
+    previousChapterBtn.classList.toggle('hidden', !available);
+    nextChapterBtn.classList.toggle('hidden', !available);
+    updateScrollIndicators();
+  }
+
+  function navigateToPage(pageNumber: number): void {
+    const target = Math.max(1, Math.min(totalPages, pageNumber));
+    if (!totalPages || target !== pageNumber) return;
+    const anchor = document.getElementById(`page-anchor-${target}`);
+    if (!anchor) {
+      pendingPageNavigation = target;
+      showToast(`Page ${target} is still parsing. It will open when ready.`);
+      return;
+    }
+    pendingPageNavigation = null;
+    anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function completePendingPageNavigation(pageNumber: number): void {
+    if (pendingPageNavigation === pageNumber) navigateToPage(pageNumber);
+  }
+
+  function navigateChapter(direction: -1 | 1): void {
+    const currentPage = Number(getCurrentReadingPage()?.dataset.page ?? 1);
+    const candidates = chapterNavigation.filter((entry) => direction < 0
+      ? entry.pageNumber < currentPage
+      : entry.pageNumber > currentPage);
+    const target = direction < 0 ? candidates.at(-1) : candidates[0];
+    if (target) navigateToPage(target.pageNumber);
+  }
+
+  function enableContentsLinks(entries: ChapterNavigationEntry[]): void {
+    const byTitle = new Map<string, ChapterNavigationEntry[]>();
+    for (const entry of entries) {
+      const key = normalizeChapterTitle(entry.title);
+      const matches = byTitle.get(key) ?? [];
+      matches.push(entry);
+      byTitle.set(key, matches);
+    }
+
+    readerStreamEl.querySelectorAll<HTMLElement>('.reader-toc-row').forEach((row) => {
+      const title = normalizeChapterTitle(row.querySelector('.reader-toc-title')?.textContent ?? '');
+      const pageLabel = row.querySelector('.reader-toc-page')?.textContent?.trim() ?? '';
+      const matches = byTitle.get(title) ?? [];
+      const entry = matches.find((match) => match.pageLabel === pageLabel) ?? matches[0];
+      if (!entry) return;
+      row.classList.add('reader-toc-row-linked');
+      row.tabIndex = 0;
+      row.setAttribute('role', 'link');
+      row.setAttribute('aria-label', `Go to ${entry.title}, page ${entry.pageNumber}`);
+      row.onclick = () => navigateToPage(entry.pageNumber);
+      row.onkeydown = (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          navigateToPage(entry.pageNumber);
+        }
+      };
+    });
   }
 
   // Cropper
@@ -294,7 +519,6 @@ function initApp(): void {
     (document.getElementById('preserveColorsToggle') as HTMLInputElement).checked = settings.preserveColors;
     (document.getElementById('proportionalImagesToggle') as HTMLInputElement).checked =
       settings.proportionalImages;
-    (document.getElementById('mlLayoutToggle') as HTMLInputElement).checked = settings.useMlLayout;
     setMlLayoutEnabled(settings.useMlLayout);
 
     document.querySelectorAll<HTMLElement>('.theme-btn').forEach((btn) => {
@@ -331,8 +555,13 @@ function initApp(): void {
     saveSettings(settings);
   }
 
+  function formatFolderDisplayName(name: string): string {
+    return name.trim().toLocaleLowerCase() === 'englsih' ? 'English' : name;
+  }
+
   function showLibraryView(): void {
     // Cancel any in-flight document parse so background loops never keep running
+    flushReadingPositionSave();
     activeParseSessionId++;
     readerStreamEl.classList.add('hidden');
     floatingBarEl.classList.add('hidden');
@@ -340,11 +569,12 @@ function initApp(): void {
     backToLibraryBtn.classList.add('hidden');
     progressBarEl.style.width = '0%';
     docTitleEl.textContent = 'FlowRead AI';
+    const folderLabel = formatFolderDisplayName(activeFolderName);
     docSubtitleEl.textContent =
       libraryBooks.length > 0 || settings.lastOpenedFolder
         ? libraryBooks.length > 0
-          ? `${activeFolderName} • ${libraryBooks.length} books`
-          : ` ${activeFolderName} • Ready`
+          ? `${folderLabel} | ${libraryBooks.length} books`
+          : `${folderLabel} | Ready`
         : 'PDF, DOCX, EPUB, MD, TXT Reflow';
 
     if (libraryBooks.length > 0) {
@@ -366,7 +596,7 @@ function initApp(): void {
       return a.name.localeCompare(b.name);
     });
 
-    libraryFolderTitleEl.textContent = activeFolderName;
+    libraryFolderTitleEl.textContent = formatFolderDisplayName(activeFolderName);
     libraryCountTextEl.textContent = `${sorted.length} ${sorted.length === 1 ? 'book' : 'books'}`;
     libraryBooksContainerEl.innerHTML = '';
 
@@ -417,7 +647,7 @@ function initApp(): void {
 
       const sub = document.createElement('div');
       sub.className = 'text-[10px] text-[var(--text-secondary)] mt-0.5 flex items-center gap-1.5';
-      sub.textContent = `${book.format.toUpperCase()} • ${formatBytes(book.sizeBytes)}`;
+      sub.textContent = `${book.format.toUpperCase()} | ${formatBytes(book.sizeBytes)}`;
 
       metaWrap.appendChild(title);
       metaWrap.appendChild(sub);
@@ -500,7 +730,7 @@ function initApp(): void {
         libraryBooks = [];
         activeFolderName = folderName || savedFolder;
         showLibraryView();
-        showToast(`Restored folder: ${folderName}`);
+        showToast(`Restored folder: ${formatFolderDisplayName(folderName)}`);
         return;
       }
       showToast('No supported books (PDF, DOCX, EPUB, MD, TXT) found in that folder.');
@@ -520,10 +750,13 @@ function initApp(): void {
     renderSavedFolders();
 
     showLibraryView();
-    showToast(`Loaded ${books.length} books from ${folderName}`);
+    showToast(`Loaded ${books.length} books from ${formatFolderDisplayName(folderName)}`);
   }
 
   async function handleSelectedFile(file: File): Promise<void> {
+    flushReadingPositionSave();
+    activeResumeKey = `${file.name}:${file.size}:${file.lastModified}`;
+    pendingResumePosition = loadReadingPositions()[activeResumeKey] ?? null;
     const sessionId = ++activeParseSessionId;
     const isStale = () => sessionId !== activeParseSessionId;
 
@@ -537,22 +770,24 @@ function initApp(): void {
     loadingPctEl.textContent = '0%';
     floatingBarEl.classList.add('hidden');
     totalPages = 0;
+    pendingPageNavigation = null;
+    setChapterNavigation([]);
 
     const cacheKey = buildParseCacheKey(file, settings.useMlLayout);
     const cached = await getCachedDocument(cacheKey);
     if (isStale()) return;
+    if (cached?.format === 'pdf') totalPages = cached.totalPages;
 
-    if (cached && cached.pages.length > 0) {
+    if (cached && cached.pages.length > 0 && cached.pages.length === cached.totalPages) {
       totalPages = cached.totalPages;
       docTitleEl.textContent = cached.title;
-      docSubtitleEl.textContent = `${cached.format.toUpperCase()} • ${cached.totalPages} ${cached.format === 'pdf' ? 'pages' : 'sections'
-        } • Cached`;
+      docSubtitleEl.textContent = `${cached.format.toUpperCase()} | ${cached.totalPages} ${cached.format === 'pdf' ? 'pages' : 'sections'} | Cached`;
       floatingBarEl.classList.remove('hidden');
       const cachedFirstPage = cached.pages.find((page) => page.pageNumber === 1);
       if (cachedFirstPage) {
         const bookId = `${file.name}:${file.size}:${file.lastModified}`;
         const thumbnail = createPageThumbnail(cachedFirstPage);
-        cachedFirstPage.blocks = [{ type: 'figure', src: thumbnail, caption: `${file.name} — first page`, widthRatio: 1, aspectRatio: 220 / 300 }];
+        cachedFirstPage.blocks = [{ type: 'figure', src: thumbnail, caption: `${file.name} - first page`, widthRatio: 1, aspectRatio: 220 / 300 }];
         setBookThumbnail(bookId, thumbnail);
         void saveThumbnail(bookId, thumbnail).catch(() => undefined);
       }
@@ -565,45 +800,91 @@ function initApp(): void {
           })
         );
       }
+      if (cached.format === 'pdf') {
+        const indexes = buildChapterIndexes(cached.pages, cached.chapters ?? [], null, cached.totalPages);
+        await saveCachedDocument({
+          ...cached,
+          complete: true,
+          chapters: indexes.chapters,
+          tocEntries: indexes.tocEntries,
+          cachedAt: Date.now(),
+        });
+        setChapterNavigation(indexes.chapters);
+        enableContentsLinks(indexes.tocEntries);
+      }
+      restoreReadingPosition();
       loadingBannerEl.classList.add('hidden');
       updateScrollIndicators();
       showToast('Loaded instantly from local cache');
       return;
     }
-    if (settings.useMlLayout && detectDocumentFormat(file) === 'pdf') {
-      loadingTextEl.textContent = 'Loading on-device layout model...';
 
-      const modelMeta = await ensureMlModelReady();
-
-      if (isStale()) return;
-
-      if (!modelMeta) {
-        loadingBannerEl.classList.add('hidden');
-        showToast('The on-device layout model could not be loaded. Check your connection and try again.');
-        return;
-      }
+    const pageRecords = detectDocumentFormat(file) === 'pdf' ? await getCachedPages(cacheKey) : [];
+    if (isStale()) return;
+    const cachedPageMap = new Map(pageRecords.map((record) => [record.page.pageNumber, record.page]));
+    const geometricPageMap = new Map(
+      pageRecords.filter((record) => record.stage === 'geometric').map((record) => [record.page.pageNumber, record.page])
+    );
+    const resumePageNumbers = [...cachedPageMap.keys()].sort((a, b) => a - b);
+    for (const page of cachedPageMap.values()) {
+      readerStreamEl.appendChild(renderDocumentPage(page, settings, {
+        onOpenLightbox: openLightbox,
+        onOpenCropModal: (p) => cropper.open(p),
+      }));
+      restoreReadingPosition();
+      completePendingPageNavigation(page.pageNumber);
     }
-
+    const cachedPageNumbers = new Set(pageRecords.map((record) => record.page.pageNumber));
+    const allCachedPagesPresent = totalPages > 0 && Array.from(
+      { length: totalPages }, (_, index) => index + 1
+    ).every((pageNumber) => cachedPageNumbers.has(pageNumber));
+    if (cached?.complete && allCachedPagesPresent) {
+      setChapterNavigation(cached.chapters ?? []);
+      enableContentsLinks(cached.tocEntries ?? []);
+    }
     loadingTextEl.textContent = `Parsing ${file.name}...`;
-    const collectedPages: DocumentPage[] = [];
-    let cachedMeta: { title: string; format: 'pdf' | 'docx' | 'epub' | 'md' | 'txt'; totalPages: number } | null = null;
+    const collectedPages: DocumentPage[] = [...cachedPageMap.values()];
+    let cachedMeta: {
+      title: string;
+      format: 'pdf' | 'docx' | 'epub' | 'md' | 'txt';
+      totalPages: number;
+      chapters?: ChapterNavigationEntry[];
+      pageLabels?: string[] | null;
+    } | null = null;
+    const pageCacheWrites: Promise<void>[] = [];
 
     try {
+      setMlLayoutEnabled(false);
       await parseDocumentFile(file, {
         isCancelled: isStale,
         onMetadata: (meta) => {
           if (isStale()) return;
           cachedMeta = meta;
+          void saveCachedDocument({
+            key: cacheKey,
+            title: meta.title,
+            format: meta.format,
+            totalPages: meta.totalPages,
+            pages: [],
+            complete: Boolean(cached?.complete && allCachedPagesPresent),
+            chapters: cached?.chapters ?? meta.chapters,
+            tocEntries: cached?.tocEntries,
+            cachedAt: Date.now(),
+          });
           totalPages = meta.totalPages;
           docTitleEl.textContent = meta.title;
-          docSubtitleEl.textContent = `${meta.format.toUpperCase()} • ${meta.totalPages} ${meta.format === 'pdf' ? 'pages' : 'sections'
-            }`;
+          docSubtitleEl.textContent = `${meta.format.toUpperCase()} | ${meta.totalPages} ${meta.format === 'pdf' ? 'pages' : 'sections'}`;
           floatingBarEl.classList.remove('hidden');
           updateScrollIndicators();
         },
         onPageReady: (page) => {
+          if (!cachedPageMap.has(page.pageNumber)) collectedPages.push(page);
+          cachedPageMap.set(page.pageNumber, page);
+          geometricPageMap.set(page.pageNumber, page);
+          if (detectDocumentFormat(file) === 'pdf') {
+            pageCacheWrites.push(saveCachedPage(cacheKey, page, 'geometric'));
+          }
           if (isStale()) return;
-          collectedPages.push(page);
           if (page.pageNumber === 1) {
             const bookId = `${file.name}:${file.size}:${file.lastModified}`;
             const fallbackThumbnail = createPageThumbnail(page);
@@ -613,7 +894,7 @@ function initApp(): void {
             page.blocks = [{
               type: 'figure',
               src: fallbackThumbnail,
-              caption: `${file.name} — first page`,
+              caption: `${file.name} - first page`,
               widthRatio: 1,
               aspectRatio: 220 / 300,
             }];
@@ -623,6 +904,8 @@ function initApp(): void {
             onOpenCropModal: (p) => cropper.open(p),
           });
           readerStreamEl.appendChild(pageEl);
+          restoreReadingPosition();
+          completePendingPageNavigation(page.pageNumber);
         },
         onProgress: (loaded, total) => {
           if (isStale()) return;
@@ -632,19 +915,89 @@ function initApp(): void {
             loadingBannerEl.classList.add('hidden');
           }
         },
+        skipPageNumbers: resumePageNumbers,
       });
 
-      if (!isStale() && cachedMeta && collectedPages.length > 0) {
-        const m = cachedMeta as { title: string; format: 'pdf' | 'docx' | 'epub' | 'md' | 'txt'; totalPages: number };
-        void saveCachedDocument({
-          key: cacheKey,
-          title: m.title,
-          format: m.format,
-          totalPages: m.totalPages,
-          pages: collectedPages,
-          cachedAt: Date.now(),
-        });
+      const reviewPages = pageRecords
+        .filter((record) => record.stage !== 'ml' && (record.page.reviewReasons?.length ?? 0) > 0)
+        .map((record) => record.page.pageNumber);
+      const mlReviewedPages = new Set(
+        pageRecords.filter((record) => record.stage === 'ml').map((record) => record.page.pageNumber)
+      );
+      for (const page of cachedPageMap.values()) {
+        if (page.reviewReasons?.length && !mlReviewedPages.has(page.pageNumber) && !reviewPages.includes(page.pageNumber)) {
+          reviewPages.push(page.pageNumber);
+        }
       }
+      if (!isStale() && settings.useMlLayout && detectDocumentFormat(file) === 'pdf' && reviewPages.length > 0) {
+        loadingTextEl.textContent = `Reviewing ${reviewPages.length} complex pages with ML...`;
+        const modelMeta = await ensureMlModelReady();
+        if (!isStale() && modelMeta) {
+          setMlLayoutEnabled(true);
+          await parseDocumentFile(file, {
+            isCancelled: isStale,
+            onlyPageNumbers: reviewPages,
+            onMetadata: () => undefined,
+            onProgress: (loaded, total) => {
+              if (!isStale()) loadingPctEl.textContent = `${Math.round((loaded / Math.max(1, total)) * 100)}%`;
+            },
+            onPageReady: (page) => {
+              const idx = collectedPages.findIndex((p) => p.pageNumber === page.pageNumber);
+              if (idx >= 0) collectedPages[idx] = page;
+              cachedPageMap.set(page.pageNumber, page);
+              pageCacheWrites.push(saveCachedPage(cacheKey, page, 'ml'));
+              if (isStale()) return;
+              const old = readerStreamEl.querySelector(`#page-anchor-${page.pageNumber}`);
+              const refined = renderDocumentPage(page, settings, {
+                onOpenLightbox: openLightbox,
+                onOpenCropModal: (p) => cropper.open(p),
+              });
+              if (old) old.replaceWith(refined);
+            },
+          });
+        }
+      }
+      const finalMeta = cachedMeta as {
+        title: string;
+        format: 'pdf' | 'docx' | 'epub' | 'md' | 'txt';
+        totalPages: number;
+        chapters?: ChapterNavigationEntry[];
+        pageLabels?: string[] | null;
+      } | null;
+      if (!isStale() && finalMeta && collectedPages.length > 0) {
+        await Promise.all(pageCacheWrites);
+        const finalPageRecords = detectDocumentFormat(file) === 'pdf' ? await getCachedPages(cacheKey) : [];
+        const finalPageNumbers = new Set(finalPageRecords.map((record) => record.page.pageNumber));
+        const allPagesSaved = finalMeta.format === 'pdf' && Array.from(
+          { length: finalMeta.totalPages }, (_, index) => index + 1
+        ).every((pageNumber) => finalPageNumbers.has(pageNumber));
+
+        if (allPagesSaved && !isStale()) {
+          const indexes = buildChapterIndexes(
+            finalPageRecords.map((record) => geometricPageMap.get(record.page.pageNumber) ?? record.page),
+            finalMeta.chapters ?? [],
+            finalMeta.pageLabels ?? null,
+            finalMeta.totalPages
+          );
+          await saveCachedDocument({
+            key: cacheKey,
+            title: finalMeta.title,
+            format: finalMeta.format,
+            totalPages: finalMeta.totalPages,
+            pages: [],
+            complete: true,
+            chapters: indexes.chapters,
+            tocEntries: indexes.tocEntries,
+            cachedAt: Date.now(),
+          });
+          if (!isStale()) {
+            setChapterNavigation(indexes.chapters);
+            enableContentsLinks(indexes.tocEntries);
+          }
+        }
+      }
+      setMlLayoutEnabled(settings.useMlLayout);
+      loadingBannerEl.classList.add('hidden');
     } catch (err) {
       if (isStale()) return;
       loadingBannerEl.classList.add('hidden');
@@ -668,7 +1021,7 @@ function initApp(): void {
     const samplePages: DocumentPage[] = [
       {
         pageNumber: 1,
-        label: 'PAGE 1 — 2-COLUMN & PROPORTIONAL SCALE DEMO',
+        label: 'PAGE 1 - 2-COLUMN & PROPORTIONAL SCALE DEMO',
         blocks: [
           {
             type: 'figure',
@@ -688,7 +1041,7 @@ function initApp(): void {
             runs: [
               { text: 'Left Column First: ', isBold: true, color: { r: 22, g: 163, b: 74 } },
               {
-                text: 'Multi-column pages are split at the detected vertical gutter so the entire Left Column flows cleanly before the Right Column begins—never interleaving sentences across columns.',
+                text: 'Multi-column pages are split at the detected vertical gutter so the entire Left Column flows cleanly before the Right Column begins; sentences never interleave across columns.',
               },
             ],
             zone: 'body',
@@ -714,7 +1067,7 @@ function initApp(): void {
           },
           {
             type: 'paragraph',
-            runs: [{ text: 'Footer Zone: Copyright 2026 FlowRead AI • Left Footer → Right Footer' }],
+            runs: [{ text: 'Footer Zone: Copyright 2026 FlowRead AI | Left Footer -> Right Footer' }],
             zone: 'footer',
           },
         ],
@@ -725,8 +1078,8 @@ function initApp(): void {
     readerStreamEl.innerHTML = '';
     readerStreamEl.classList.remove('hidden');
     totalPages = samplePages.length;
-    docTitleEl.textContent = 'FlowRead AI — Sample Demo';
-    docSubtitleEl.textContent = 'DEMO • 1 page';
+    docTitleEl.textContent = 'FlowRead AI - Sample Demo';
+    docSubtitleEl.textContent = 'DEMO | 1 page';
     floatingBarEl.classList.remove('hidden');
 
     samplePages.forEach((p) => {
@@ -746,9 +1099,9 @@ function initApp(): void {
     const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
     progressBarEl.style.width = `${pct.toFixed(1)}%`;
 
+    let current = 1;
     if (totalPages > 0) {
       const sections = readerStreamEl.querySelectorAll<HTMLElement>('section[data-page]');
-      let current = 1;
       const threshold = window.innerHeight * 0.35;
       sections.forEach((sec) => {
         if (sec.getBoundingClientRect().top <= threshold) {
@@ -757,6 +1110,17 @@ function initApp(): void {
       });
       pagePillBtn.textContent = `Page ${current} of ${totalPages}`;
     }
+
+    const hasPreviousChapter = chapterNavigation.some((entry) => entry.pageNumber < current);
+    const hasNextChapter = chapterNavigation.some((entry) => entry.pageNumber > current);
+    previousPageBtn.disabled = current <= 1;
+    nextPageBtn.disabled = totalPages <= 0 || current >= totalPages;
+    previousChapterBtn.disabled = !hasPreviousChapter;
+    nextChapterBtn.disabled = !hasNextChapter;
+    [previousPageBtn, nextPageBtn, previousChapterBtn, nextChapterBtn].forEach((button) => {
+      button.classList.toggle('opacity-40', button.disabled);
+      button.classList.toggle('cursor-default', button.disabled);
+    });
   }
 
   // Wire Events
@@ -784,7 +1148,7 @@ function initApp(): void {
         if (permission !== 'granted' && !allowPermissionPrompt) {
           const snapshot = await loadFolderSnapshot(name).catch(() => []);
           if (snapshot.length) handleFiles(snapshot, name);
-          else showToast(`Folder “${name}” is saved. Tap it in Settings to restore access.`);
+          else showToast(`Folder "${name}" is saved. Tap it in Settings to restore access.`);
           return;
         }
         const finalPermission = permission === 'granted' ? permission : await handle.requestPermission({ mode: 'read' });
@@ -800,7 +1164,7 @@ function initApp(): void {
     }
     const snapshot = await loadFolderSnapshot(name).catch(() => []);
     if (snapshot.length) handleFiles(snapshot, name);
-    else showToast(`“${name}” is saved. Tap its row in Settings and select the folder to restore access.`);
+    else showToast(`"${name}" is saved. Tap its row in Settings and select the folder to restore access.`);
   }
 
   async function readFilesForSavedFolder(name: string, allowPermissionPrompt: boolean): Promise<File[]> {
@@ -896,12 +1260,13 @@ function initApp(): void {
     libraryFolderSelect.replaceChildren(new Option('All documents', '__all_documents__'));
     settings.folderPaths = [...new Set(settings.folderPaths.filter((name) => typeof name === 'string' && name.trim()))];
     settings.folderPaths.forEach((name, index) => {
-      libraryFolderSelect.add(new Option(name, name));
+      const displayName = formatFolderDisplayName(name);
+      libraryFolderSelect.add(new Option(displayName, name));
       const row = document.createElement('div');
       row.className = 'flex items-center gap-2 min-w-0';
       const open = document.createElement('button'); open.type = 'button';
       open.className = 'min-w-0 flex-1 text-left truncate rounded-lg border border-[var(--border-subtle)] px-2.5 py-2 text-xs hover:border-blue-500';
-      open.textContent = name; open.title = `Open ${name}`; open.addEventListener('click', () => void openSavedFolder(name));
+      open.textContent = displayName; open.title = `Open ${displayName}`; open.addEventListener('click', () => void openSavedFolder(name));
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs hover:border-blue-500'; edit.textContent = 'Edit';
       edit.addEventListener('click', () => { void (async () => { settings.folderPaths.splice(index, 1); await deleteFolderHandle(name).catch(() => undefined); await deleteFolderSnapshot(name).catch(() => undefined); folderHandles.delete(name); saveSettings(settings); renderSavedFolders(); await chooseFolder(); })(); });
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'shrink-0 rounded-lg border border-[var(--border-subtle)] px-2 py-2 text-xs text-red-400 hover:bg-red-500/10'; remove.textContent = 'Delete';
@@ -919,7 +1284,7 @@ function initApp(): void {
       });
       row.append(open, edit, remove); savedFoldersEl.appendChild(row);
     });
-    libraryFolderSelect.add(new Option('+ Add folder…', '__add_folder__'));
+    libraryFolderSelect.add(new Option('+ Add folder...', '__add_folder__'));
     libraryFolderSelect.value = activeFolderName === 'All documents'
       ? '__all_documents__'
       : settings.folderPaths.includes(activeFolderName) ? activeFolderName : '__all_documents__';
@@ -1060,86 +1425,31 @@ function initApp(): void {
     applySettingsToDom();
   });
 
-  // On-Device ML Layout (ONNX) controls
-  const mlStatusText = document.getElementById('mlStatusText')!;
-  const mlModelFileInput = document.getElementById('mlModelFileInput') as HTMLInputElement;
-  const loadMlModelBtn = document.getElementById('loadMlModelBtn')!;
-  const clearMlModelBtn = document.getElementById('clearMlModelBtn')!;
-
-  function updateMlStatusUi(meta: { name: string; sizeBytes: number } | null): void {
-    if (meta) {
-      const mb = (meta.sizeBytes / (1024 * 1024)).toFixed(1);
-      mlStatusText.textContent = `Cached offline: ${meta.name} (${mb} MB)`;
-      clearMlModelBtn.classList.remove('hidden');
-    } else {
-      mlStatusText.textContent = 'No local model loaded (using Geometric Engine)';
-      clearMlModelBtn.classList.add('hidden');
-    }
-  }
+  // ML review runs automatically on flagged pages after geometric parsing.
   function ensureMlModelReady(): Promise<{ name: string; sizeBytes: number } | null> {
     if (!mlInitPromise) {
-      mlInitPromise = loadOnnxModule()
-        .then(({ initMlLayoutFromStorage }) => initMlLayoutFromStorage())
-        .catch(() => {
-          mlInitPromise = null;
-          return null;
-        });
+      mlInitPromise = initMlLayoutFromStorage()
+        .catch(() => { mlInitPromise = null; return null; });
     }
-
     return mlInitPromise;
   }
-
-  document.getElementById('mlLayoutToggle')!.addEventListener('change', (e) => {
-    settings.useMlLayout = (e.target as HTMLInputElement).checked;
-    applySettingsToDom();
-    showToast(
-      settings.useMlLayout
-        ? 'ML Layout enabled — re-open PDF to run on-device detection'
-        : 'Switched back to Geometric Layout Engine'
-    );
-  });
-
-  loadMlModelBtn.addEventListener('click', () => mlModelFileInput.click());
-
-  mlModelFileInput.addEventListener('change', async (e) => {
-    const target = e.target as HTMLInputElement;
-    const file = target.files?.[0];
-    target.value = '';
-    if (!file) return;
-
-    mlStatusText.textContent = `Loading ${file.name}...`;
-    try {
-      const { loadMlLayoutFromFile } = await loadOnnxModule();
-      const meta = await loadMlLayoutFromFile(file);
-      updateMlStatusUi(meta);
-      settings.useMlLayout = true;
-      applySettingsToDom();
-      showToast(`Model cached offline: ${meta.name}`);
-    } catch (err) {
-      updateMlStatusUi(null);
-      showToast(err instanceof Error ? err.message : 'Failed to load ONNX model.');
-    }
-  });
-
-  clearMlModelBtn.addEventListener('click', async () => {
-    const { clearMlLayoutModel } = await loadOnnxModule();
-    await clearMlLayoutModel();
-    updateMlStatusUi(null);
-    settings.useMlLayout = false;
-    applySettingsToDom();
-    showToast('Removed cached ONNX model');
-  });
 
   document.getElementById('clearParseCacheBtn')!.addEventListener('click', async () => {
     await clearParseCache();
     showToast('Cleared parsed document cache');
   });
 
-  void ensureMlModelReady().then((meta) => updateMlStatusUi(meta));
-
   // Jump to Page & Back to Top
   const jumpModal = document.getElementById('jumpModal')!;
   const jumpPageInput = document.getElementById('jumpPageInput') as HTMLInputElement;
+  previousPageBtn.addEventListener('click', () => {
+    navigateToPage(Number(getCurrentReadingPage()?.dataset.page ?? 1) - 1);
+  });
+  nextPageBtn.addEventListener('click', () => {
+    navigateToPage(Number(getCurrentReadingPage()?.dataset.page ?? 1) + 1);
+  });
+  previousChapterBtn.addEventListener('click', () => navigateChapter(-1));
+  nextChapterBtn.addEventListener('click', () => navigateChapter(1));
   pagePillBtn.addEventListener('click', () => {
     jumpPageInput.max = String(Math.max(1, totalPages));
     jumpModal.classList.remove('hidden');
@@ -1150,10 +1460,7 @@ function initApp(): void {
   });
   document.getElementById('executeJumpBtn')!.addEventListener('click', () => {
     const target = Math.max(1, Math.min(totalPages, Number(jumpPageInput.value) || 1));
-    const anchor = document.getElementById(`page-anchor-${target}`);
-    if (anchor) {
-      anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    navigateToPage(target);
     jumpModal.classList.add('hidden');
   });
   document.getElementById('backToTopBtn')!.addEventListener('click', () => {
@@ -1229,7 +1536,7 @@ function initApp(): void {
         }
         deferredInstallPrompt = null;
       } else {
-        showToast('Tap Share → "Add to Home Screen" to install offline');
+        showToast('Tap Share, then "Add to Home Screen" to install offline');
       }
     });
   }
@@ -1239,7 +1546,14 @@ function initApp(): void {
     void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   }
 
-  window.addEventListener('scroll', updateScrollIndicators, { passive: true });
+  window.addEventListener('scroll', () => {
+    updateScrollIndicators();
+    scheduleReadingPositionSave();
+  }, { passive: true });
+  window.addEventListener('pagehide', flushReadingPositionSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushReadingPositionSave();
+  });
 
   // Init
   applySettingsToDom();

@@ -121,6 +121,11 @@ header {
   overflow-wrap: break-word;
 }
 
+.reader-content > section[data-page] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+
 .reader-paragraph {
   margin-bottom: 1.15em;
   letter-spacing: -0.005em;
@@ -189,6 +194,19 @@ header {
   font-weight: 600;
   color: var(--text-secondary);
   flex-shrink: 0;
+}
+
+.reader-toc-row-linked {
+  cursor: pointer;
+  border-radius: 0.4rem;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.reader-toc-row-linked:hover,
+.reader-toc-row-linked:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  outline: none;
 }
 
 .reader-list-item {
@@ -311,6 +329,17 @@ header {
   border: 2px solid #3b82f6;
   background-color: rgba(59, 130, 246, 0.16);
   pointer-events: none;
+}
+
+#jumpPageInput {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+#jumpPageInput::-webkit-inner-spin-button,
+#jumpPageInput::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* Smooth custom scrollbar */

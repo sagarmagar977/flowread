@@ -99,6 +99,15 @@ export interface DocumentPage {
   blocks: ContentBlock[];
   /** True if this page comes from a PDF and supports the interactive cropper */
   supportsCrop?: boolean;
+  /** Lightweight geometric signals used to decide whether ML review may help. */
+  reviewReasons?: string[];
+}
+
+export interface ChapterNavigationEntry {
+  title: string;
+  pageNumber: number;
+  source: 'outline' | 'toc';
+  pageLabel?: string;
 }
 
 export interface ReaderSettings {
@@ -120,8 +129,18 @@ export interface ReaderSettings {
 }
 
 export interface ParseCallbacks {
-  onMetadata: (meta: { title: string; format: DocumentFormat; totalPages: number }) => void;
+  onMetadata: (meta: {
+    title: string;
+    format: DocumentFormat;
+    totalPages: number;
+    chapters?: ChapterNavigationEntry[];
+    pageLabels?: string[] | null;
+  }) => void;
   onPageReady: (page: DocumentPage) => void;
   onProgress: (loaded: number, total: number) => void;
   isCancelled?: () => boolean;
+  /** Pages already saved in the page cache and safe to skip. */
+  skipPageNumbers?: number[];
+  /** When present, parse only these pages (used by the selective ML review pass). */
+  onlyPageNumbers?: number[];
 }
