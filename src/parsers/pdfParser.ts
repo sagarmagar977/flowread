@@ -245,7 +245,7 @@ function convertPdfImageObjToDataUrl(imgObj: {
         return null;
       }
       ctx.putImageData(imgData, 0, 0);
-      return canvas.toDataURL('image/png');
+      return canvas.toDataURL('image/webp', 0.85);
     }
   } catch {
     return null;
@@ -686,8 +686,7 @@ async function extractBlocksWithMlLayout(
 
       blocks.push({
         type: 'figure',
-        src: crop.toDataURL('image/png'),
-        caption: `Page ${pageNumber} — ${labelTitle} ${figCounter++} (ML ${Math.round(box.score * 100)}%)`,
+        src: crop.toDataURL('image/webp', 0.85), caption: `Page ${pageNumber} — ${labelTitle} ${figCounter++} (ML ${Math.round(box.score * 100)}%)`,
         widthRatio,
         aspectRatio: sw / Math.max(1, sh),
         align,

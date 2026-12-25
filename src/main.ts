@@ -211,6 +211,7 @@ function initApp(): void {
   let activeFolderName = 'Library';
   let thumbnailRenderToken = 0;
   let activeParseSessionId = 0;
+  let mlInitPromise: Promise<{ name: string; sizeBytes: number } | null> | null = null;
 
   settings.folderPaths = Array.isArray(settings.folderPaths) ? settings.folderPaths : [];
 
@@ -568,6 +569,19 @@ function initApp(): void {
       updateScrollIndicators();
       showToast('Loaded instantly from local cache');
       return;
+    }
+    if (settings.useMlLayout && detectDocumentFormat(file) === 'pdf') {
+      loadingTextEl.textContent = 'Loading on-device layout model...';
+
+      const modelMeta = await ensureMlModelReady();
+
+      if (isStale()) return;
+
+      if (!modelMeta) {
+        loadingBannerEl.classList.add('hidden');
+        showToast('The on-device layout model could not be loaded. Check your connection and try again.');
+        return;
+      }
     }
 
     loadingTextEl.textContent = `Parsing ${file.name}...`;
@@ -1062,6 +1076,18 @@ function initApp(): void {
       clearMlModelBtn.classList.add('hidden');
     }
   }
+  function ensureMlModelReady(): Promise<{ name: string; sizeBytes: number } | null> {
+    if (!mlInitPromise) {
+      mlInitPromise = loadOnnxModule()
+        .then(({ initMlLayoutFromStorage }) => initMlLayoutFromStorage())
+        .catch(() => {
+          mlInitPromise = null;
+          return null;
+        });
+    }
+
+    return mlInitPromise;
+  }
 
   document.getElementById('mlLayoutToggle')!.addEventListener('change', (e) => {
     settings.useMlLayout = (e.target as HTMLInputElement).checked;
@@ -1109,10 +1135,7 @@ function initApp(): void {
     showToast('Cleared parsed document cache');
   });
 
-  void loadOnnxModule()
-    .then(({ initMlLayoutFromStorage }) => initMlLayoutFromStorage())
-    .then((meta) => updateMlStatusUi(meta))
-    .catch(() => updateMlStatusUi(null));
+  void ensureMlModelReady().then((meta) => updateMlStatusUi(meta));
 
   // Jump to Page & Back to Top
   const jumpModal = document.getElementById('jumpModal')!;

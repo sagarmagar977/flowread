@@ -86,28 +86,38 @@ const BUNDLED_MODEL_NAME = 'DocLayout-YOLO DocStructBench (1024)';
 
 export async function initMlLayoutFromStorage(): Promise<StoredModelMeta | null> {
   if (session && loadedMeta) return loadedMeta;
-  const meta = await getLayoutModelMeta();
-  if (meta) {
-    const bytes = await loadLayoutModelBytes();
-    if (bytes) {
-      session = await createSessionFromBytes(bytes);
-      loadedMeta = meta;
-      return meta;
-    }
-  }
 
-  // Fallback to bundled offline model inside public/models/layout.onnx
   try {
-    const res = await fetch(BUNDLED_MODEL_URL);
-    if (!res.ok) return null;
-    const bytes = await res.arrayBuffer();
+    const meta = await getLayoutModelMeta();
+
+    if (meta) {
+      const storedBytes = await loadLayoutModelBytes();
+
+      if (storedBytes) {
+        session = await createSessionFromBytes(storedBytes);
+        loadedMeta = meta;
+        return meta;
+      }
+    }
+
+    // First launch on this origin: download the bundled model.
+    const response = await fetch(BUNDLED_MODEL_URL);
+    if (!response.ok) return null;
+
+    const bytes = await response.arrayBuffer();
     if (bytes.byteLength < 1024) return null;
+
     session = await createSessionFromBytes(bytes);
+
     loadedMeta = {
       name: BUNDLED_MODEL_NAME,
       sizeBytes: bytes.byteLength,
       updatedAt: Date.now(),
     };
+
+    // Keep it in this origin's IndexedDB for later launches.
+    void saveLayoutModel(BUNDLED_MODEL_NAME, bytes).catch(() => undefined);
+
     return loadedMeta;
   } catch {
     return null;

@@ -28,7 +28,7 @@ function openCacheDb(): Promise<IDBDatabase> {
 
 export function buildParseCacheKey(file: File, useMlLayout: boolean): string {
   const mode = useMlLayout ? 'ml' : 'geo';
-  return `${file.name}:${file.size}:${file.lastModified}:${mode}:pdf-region-context-v10`;
+  return `${file.name}:${file.size}:${file.lastModified}:${mode}:pdf-region-context-v11`;
 }
 
 export async function getCachedDocument(key: string): Promise<CachedDocument | null> {

@@ -65,6 +65,7 @@ export function createFigureElement(
   img.src = fig.src;
   img.alt = fig.caption;
   img.loading = 'lazy';
+  img.decoding = 'async';
   img.className = 'reader-figure-img';
   img.onclick = () => handlers.onOpenLightbox(fig.src, fig.caption);
 
