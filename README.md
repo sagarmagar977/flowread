@@ -56,6 +56,14 @@ java -version
 
 Adjust `JAVA_HOME` if Android Studio or your JDK is installed somewhere else.
 
+If Gradle reports `JAVA_HOME is set to an invalid directory`, verify that the selected folder contains `bin\java.exe`:
+
+```powershell
+Test-Path "$env:JAVA_HOME\bin\java.exe"
+```
+
+If this returns `False`, install Android Studio (which includes a JDK) or install a compatible JDK, then set `JAVA_HOME` to that JDK's actual folder. The path above is only an example and may not exist on your machine.
+
 From the project root in PowerShell, build the web app, copy it into the Android project, and build the APK:
 
 ```powershell
